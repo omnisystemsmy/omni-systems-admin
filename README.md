@@ -1,0 +1,134 @@
+# Yusuf Aiman Admin
+
+The private admin for both sites, at **admin.yusufaiman.me**. It manages:
+
+| Group | Sections | Public site |
+| --- | --- | --- |
+| Hub | Resources, Courses, Apps, Services (and service categories) | the hub (`HUB-YUSUF-AIMAN`) |
+| Portfolio | Projects, Skills, Updates | yusufaiman.me (`WEBSITE-YUSUF-AIMAN`) |
+
+Stack: Vite + React, with the same Supabase project as the hub (ref `uyionvutboouumbliwdo`). This repo also owns the database: all migrations and seeds live in `supabase/`.
+
+## Commands
+
+```bash
+npm run dev          # http://localhost:5180
+npm run build        # production build into dist/
+npx supabase db push --remote --yes                 # apply new migrations to the live database
+node ../HUB-YUSUF-AIMAN/scripts/generate-seed.mjs   # rebuild supabase/seed.sql from the hub's fallback data
+node --experimental-strip-types scripts/generate-portfolio-seed.mjs   # rebuild supabase/seed-portfolio.sql from the portfolio's in-code data
+```
+
+On this machine run `export PATH="/c/ProgramData/nvm/v22.23.1:$PATH"` first in Git Bash.
+
+Seeds are **insert-only** (`on conflict (slug) do nothing`), so running one again never overwrites edits made in the admin.
+
+## Environment
+
+| Variable | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Supabase project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (safe in the browser, because RLS protects the data) |
+| `VITE_HUB_URL` | The hub's live origin, used for previews of site-relative images and for "View live" links |
+| `VITE_PORTFOLIO_URL` | `https://yusufaiman.me` |
+
+Never put the secret or `service_role` key here, in Vercel, or in any client code.
+
+## Access
+
+- Email and password sign-in through Supabase Auth. After sign-in the app reads the user's own row in `admin_users`. No row means a "No admin access" screen.
+- The UI only reflects access. The real protection is RLS: anonymous visitors can only read published rows, and only `private.is_admin()` users can write.
+- Robots are blocked by a `noindex` meta tag and by `X-Robots-Tag` on every path (`vercel.json`). The page also refuses to be framed (`X-Frame-Options: DENY`).
+
+To add an admin: create the user in Supabase → Authentication → Users (Auto Confirm), then in the SQL editor:
+
+```sql
+insert into public.admin_users (user_id) select id from auth.users where email = 'person@example.com';
+```
+
+Admin emails stay out of migrations, because migrations are committed.
+
+## Screens
+
+| Path | Screen |
+| --- | --- |
+| `/` | Resources (the first Hub section) |
+| `/:section` | List: search, status filter (All / Published / Drafts), rows with thumbnail, group, price, status and updated date. Row actions: open, duplicate (as a draft), delete. |
+| `/:section/new` | Editor for a new item |
+| `/:section/:id` | Editor for an existing item |
+
+The top bar has a **Hub / Portfolio** switch, and a second row with that group's sections. "View site" opens the chosen site.
+
+## Editor
+
+- **Layout**: a two-column form, with a right rail holding Publishing (Draft/Published, Featured, Position) and a live Preview.
+- **Slug**: generated from the title until you edit it by hand. The hint shows the public URL.
+- **Creatable dropdowns** list existing values and offer **Create "…"**. A new service category inserts a row into `service_divisions` and becomes a tab on the hub.
+- **Uploads** go straight to Supabase Storage (`covers` for images up to 5 MB; `downloads` for free files up to 50 MB). SVG is not allowed. Paid files are never uploaded.
+- **Saving**: Ctrl+S saves. The browser warns before leaving with unsaved changes. Toasts confirm each action.
+- **Errors**: a duplicate slug or code is shown on the matching field.
+- **View live**: shown for published items.
+
+### Portfolio fields
+
+| Section | Fields |
+| --- | --- |
+| Projects | name, slug, category, stage (Completed / In development), summary, description, technologies, cover, live URL, "Case study page" switch (`details_available`), featured |
+| Skills | name, slug, primary and secondary categories, description, icon, verification (Confirmed / Project based / Needs verification), related projects, keywords, featured |
+| Updates | title, slug, kind, summary, body, cover, link, published date, tags, featured |
+
+Case-study pages stay in the portfolio's code. `details_available` only tells the site whether to link to one. The portfolio has no updates page yet, so updates have no "View live" link.
+
+## Code
+
+The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list and editor. Everything specific to a section is one object in `src/admin/entities.jsx`:
+
+```js
+{
+  key, table, site, label, singular, titleKey,
+  groupHeader, priceHeader, columns,
+  blank(ctx), fromRow(row), loadContext(),
+  validate(form, ctx), toPayload(form, ctx),
+  Form, Preview,
+  row: { thumb, sub, group, price },
+  search(row, ctx), publicPath(row, ctx), duplicate(copy, ctx),
+}
+```
+
+`GROUPS` sets which sections show under Hub and under Portfolio.
+
+**To add a content type**:
+1. Add a migration for the table and its RLS.
+2. Add an entity object.
+3. Add it to `ENTITIES` and to a group.
+
+| File | Role |
+| --- | --- |
+| `src/admin/controls.jsx` | Form controls, uploads, toasts, confirm dialog |
+| `src/lib/mappers.js` | Row mappers used by the hub previews |
+| `src/lib/sites.jsx` | `SITES`, `siteAsset`, `siteLink`, `SiteImg`: resolve a site-relative path such as `/assets/x.png` against the right site |
+| `src/styles/site.css` | A copy of the hub's `styles.css`, so previews look like the real cards. Re-copy it when the hub's card styles change. |
+| `src/admin/admin.css` | Admin-only styles |
+
+## Database
+
+| Migration | What it does |
+| --- | --- |
+| `20261203000000_catalog.sql` | `admin_users`, `is_admin()`, the `touch_updated_at()` trigger, `products`, `courses`, RLS, storage buckets |
+| `20261203000100_private_is_admin.sql` | Moves `is_admin()` into the `private` schema |
+| `20261203000200_apps_services.sql` | `apps` and `services` |
+| `20261203000300_service_divisions_and_covers.sql` | `service_divisions`, `services.cover_url` |
+| `20261204000000_portfolio.sql` | `projects`, `skills`, `updates`, with the same conventions and RLS |
+
+All five are pushed. RLS on the portfolio tables was checked with the publishable key on 2026-12-04: anonymous inserts are refused, and reads return only published rows.
+
+## Deploy
+
+1. Push this folder to its own GitHub repo, and import it as a new Vercel project.
+2. Add the four env vars above in Vercel.
+3. Add the domain `admin.yusufaiman.me` in Vercel, and the CNAME record it asks for at the DNS provider.
+4. In Supabase → Authentication → URL Configuration, add `https://admin.yusufaiman.me` to the redirect URLs.
+5. Turn off **Allow new users to sign up** in Supabase.
+
+The hub redirects `/admin` here, so deploy this app before pushing the hub.
+# yusuf-aiman-admin
