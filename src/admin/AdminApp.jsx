@@ -1,0 +1,393 @@
+// Admin for Yusuf Aiman (admin.yusufaiman.me): sign in, then manage the hub (resources, courses, apps, services)
+// and the portfolio (projects, skills, updates).
+// Security lives in Supabase RLS: only users in admin_users can write. This UI only reflects it.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { Icon, ThemeToggle } from '../ui/shared';
+import { ENTITIES, GROUPS } from './entities';
+import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
+import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
+import './admin.css';
+
+// ---------------------------------------------------------------------------
+// Tiny router: /<section> and /<section>/<id | new>
+// ---------------------------------------------------------------------------
+let leaveGuard = null; // set by the editor while it has unsaved changes
+
+function useAdminPath() {
+  const [path, setPath] = useState(() => window.location.pathname.replace(/\/$/, ''));
+  useEffect(() => {
+    const onChange = () => setPath(window.location.pathname.replace(/\/$/, ''));
+    window.addEventListener('popstate', onChange);
+    window.addEventListener('admin:navigate', onChange);
+    return () => { window.removeEventListener('popstate', onChange); window.removeEventListener('admin:navigate', onChange); };
+  }, []);
+  return path;
+}
+
+function navigate(to, { replace = false } = {}) {
+  if (leaveGuard && !leaveGuard()) return;
+  leaveGuard = null;
+  window.history[replace ? 'replaceState' : 'pushState']({}, '', to);
+  window.dispatchEvent(new Event('admin:navigate'));
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function Link({ to, className, children, ...rest }) {
+  return <a href={to} className={className} onClick={event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault(); navigate(to);
+  }} {...rest}>{children}</a>;
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+function useAdminSession() {
+  const [state, setState] = useState({ status: 'loading', session: null });
+  useEffect(() => {
+    if (!supabase) { setState({ status: 'unconfigured', session: null }); return undefined; }
+    let active = true;
+    const check = async session => {
+      if (!session) { if (active) setState({ status: 'signed-out', session: null }); return; }
+      const { data, error } = await supabase.from('admin_users').select('user_id').eq('user_id', session.user.id).maybeSingle();
+      if (!active) return;
+      if (error) setState({ status: 'error', session, error: friendlyError(error) });
+      else setState({ status: data ? 'admin' : 'not-admin', session });
+    };
+    supabase.auth.getSession().then(({ data }) => check(data.session));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') check(session);
+    });
+    return () => { active = false; sub.subscription.unsubscribe(); };
+  }, []);
+  return state;
+}
+
+function Brand() { return <><img src="/logo.png" alt="" /><span>yusufaimxn <b>/ admin</b></span></>; }
+
+function LoginView() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async event => {
+    event.preventDefault();
+    if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
+    setBusy(true); setError('');
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    setBusy(false);
+    if (signInError) setError(/invalid/i.test(signInError.message) ? 'Wrong email or password.' : friendlyError(signInError));
+  };
+  return <div className="adm-auth">
+    <form className="adm-auth-card" onSubmit={submit} noValidate>
+      <div className="adm-auth-brand"><Brand /></div>
+      <h1>Sign in</h1>
+      <p>Manage your hub and your portfolio.</p>
+      <label className="adm-field"><span>Email</span><input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="username" autoFocus disabled={busy} /></label>
+      <label className="adm-field"><span>Password</span>
+        <div className="adm-input-wrap"><input type={show ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" disabled={busy} />
+          <button type="button" className="adm-input-btn" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}><Icon name="eye" /></button></div>
+      </label>
+      {error && <p className="adm-error" role="alert">{error}</p>}
+      <button className="button button-primary adm-block" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    </form>
+  </div>;
+}
+
+function Notice({ title, text, children }) {
+  return <div className="adm-auth"><div className="adm-auth-card"><div className="adm-auth-brand"><Brand /></div><h1>{title}</h1><p>{text}</p>{children}</div></div>;
+}
+
+// ---------------------------------------------------------------------------
+// Shell
+// ---------------------------------------------------------------------------
+// Two rows: the brand, the site switch (Hub / Portfolio) and actions; then the sections of that site.
+function AdminShell({ session, entityKey, children }) {
+  const group = GROUPS.find(g => g.entities.includes(entityKey)) || GROUPS[0];
+  const siteUrl = SITES[group.key]?.url;
+  return <div className="adm">
+    <header className="adm-top"><div className="adm-container adm-top-inner">
+      <Link to={`/${GROUPS[0].entities[0]}`} className="adm-brand"><Brand /></Link>
+      <nav className="adm-sites" aria-label="Site">
+        {GROUPS.map(g => <Link key={g.key} to={`/${g.entities[0]}`} className={g.key === group.key ? 'active' : ''} aria-current={g.key === group.key ? 'true' : undefined}>{g.label}</Link>)}
+      </nav>
+      <div className="adm-top-actions">
+        {siteUrl && <a className="adm-icon-btn" href={siteUrl} target="_blank" rel="noopener noreferrer" title={`View ${group.label.toLowerCase()}`}><Icon name="external" /><span className="sr-only">View {group.label.toLowerCase()}</span></a>}
+        <ThemeToggle />
+        <button className="adm-icon-btn" type="button" onClick={() => { if (!leaveGuard || leaveGuard()) { leaveGuard = null; supabase.auth.signOut(); } }} title={`Sign out (${session.user.email})`}><Icon name="logout" /><span className="sr-only">Sign out</span></button>
+      </div>
+    </div>
+    <div className="adm-container"><nav className="adm-tabs" aria-label={`${group.label} sections`}>
+      {group.entities.map(key => ENTITIES[key]).map(entity => <Link key={entity.key} to={`/${entity.key}`} className={entityKey === entity.key ? 'active' : ''} aria-current={entityKey === entity.key ? 'page' : undefined}>{entity.label}</Link>)}
+    </nav></div></header>
+    <main className="adm-container adm-main">{children}</main>
+    <Toasts />
+  </div>;
+}
+
+// ---------------------------------------------------------------------------
+// List
+// ---------------------------------------------------------------------------
+function useRows(entity) {
+  const [state, setState] = useState({ rows: [], loading: true, error: '' });
+  const load = useCallback(async () => {
+    setState(s => ({ ...s, loading: true, error: '' }));
+    const { data, error } = await supabase.from(entity.table).select('*').order('sort_order').order('created_at');
+    setState({ rows: data || [], loading: false, error: error ? friendlyError(error) : '' });
+  }, [entity.table]);
+  useEffect(() => { load(); }, [load]);
+  return [state, load];
+}
+
+function Thumb({ thumb }) {
+  return <span className={`adm-thumb ${thumb.contain ? 'is-contain' : ''} ${thumb.mono ? 'is-mono' : ''}`}>{thumb.img ? <SiteImg src={thumb.img} alt="" loading="lazy" /> : <span>{thumb.mono ? thumb.text : thumb.text.slice(0, 3)}</span>}</span>;
+}
+
+function ListView({ entity }) {
+  const [{ rows, loading, error }, reload] = useRows(entity);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('all');
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [ctx, setCtx] = useState({});
+  useEffect(() => { let active = true; entity.loadContext?.().then(next => { if (active) setCtx(next); }); return () => { active = false; }; }, [entity]);
+  const title = row => row[entity.titleKey];
+
+  const filtered = useMemo(() => {
+    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return rows.filter(row => (status === 'all' || row.status === status) && tokens.every(token => entity.search(row, ctx).toLowerCase().includes(token)));
+  }, [rows, query, status, entity, ctx]);
+  const counts = useMemo(() => ({ all: rows.length, published: rows.filter(r => r.status === 'published').length, draft: rows.filter(r => r.status === 'draft').length }), [rows]);
+
+  const duplicate = async row => {
+    let copy = Object.fromEntries(entity.columns.map(column => [column, row[column]]));
+    const taken = new Set(rows.map(r => r.slug));
+    let slug = `${row.slug}-copy`; let n = 2;
+    while (taken.has(slug)) slug = `${row.slug}-copy-${n++}`;
+    copy = { ...copy, slug, [entity.titleKey]: `${title(row)} (copy)`, status: 'draft', featured: false };
+    if (entity.duplicate) copy = entity.duplicate(copy, { ...ctx, codes: rows.map(r => r.code) });
+    const { data, error: insertError } = await supabase.from(entity.table).insert(copy).select().single();
+    if (insertError) { toast(friendlyError(insertError), 'error'); return; }
+    toast('Duplicated as a draft.');
+    navigate(`/${entity.key}/${data.id}`);
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    const { error: deleteError } = await supabase.from(entity.table).delete().eq('id', pendingDelete.id);
+    setBusy(false);
+    if (deleteError) { toast(friendlyError(deleteError), 'error'); return; }
+    toast(`Deleted “${title(pendingDelete)}”.`);
+    setPendingDelete(null);
+    reload();
+  };
+
+  return <>
+    <div className="adm-head">
+      <div><span className="eyebrow">{SITES[entity.site].label}</span><h1>{entity.label}</h1></div>
+      <Link to={`/${entity.key}/new`} className="button button-primary"><Icon name="plus" /> New {entity.singular}</Link>
+    </div>
+    <div className="adm-toolbar">
+      <label className="adm-search"><Icon name="search" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${entity.label.toLowerCase()}…`} aria-label={`Search ${entity.label.toLowerCase()}`} /></label>
+      <div className="adm-seg" role="tablist" aria-label="Status">
+        {[['all', 'All'], ['published', 'Published'], ['draft', 'Drafts']].map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={status === value} className={status === value ? 'active' : ''} onClick={() => setStatus(value)}>{label}<small>{counts[value]}</small></button>)}
+      </div>
+    </div>
+
+    {error && <div className="adm-banner is-error"><span>{error}</span><button className="button button-secondary" type="button" onClick={reload}>Try again</button></div>}
+    {loading ? <div className="adm-list">{Array.from({ length: 6 }, (_, i) => <div className="adm-row adm-skeleton" key={i}><span /><span /><span /></div>)}</div>
+      : filtered.length ? <div className="adm-list" role="list">
+        <div className="adm-row adm-row-head" aria-hidden="true"><span /><span>Name</span><span>{entity.groupHeader}</span><span>{entity.priceHeader}</span><span>Status</span><span>Updated</span><span /></div>
+        {filtered.map(row => {
+          const price = entity.row.price(row);
+          return <div className="adm-row" role="listitem" key={row.id}>
+            <Link to={`/${entity.key}/${row.id}`} className="adm-thumb-link" tabIndex={-1} aria-hidden="true"><Thumb thumb={entity.row.thumb(row)} /></Link>
+            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</small></div>
+            <span className="adm-cell-muted">{entity.row.group(row, ctx)}</span>
+            <span className={`adm-price is-${price.kind}`}>{price.label}</span>
+            <span><span className={`adm-pill is-${row.status}`}>{row.status === 'published' ? 'Published' : 'Draft'}</span></span>
+            <span className="adm-cell-muted adm-hide-sm">{fmtDate(row.updated_at)}</span>
+            <div className="adm-row-actions">
+              <button className="adm-icon-btn" type="button" onClick={() => duplicate(row)} title="Duplicate"><Icon name="copy" /><span className="sr-only">Duplicate {title(row)}</span></button>
+              <button className="adm-icon-btn" type="button" onClick={() => setPendingDelete(row)} title="Delete"><Icon name="trash" /><span className="sr-only">Delete {title(row)}</span></button>
+            </div>
+          </div>;
+        })}
+      </div>
+      : <div className="adm-empty"><h2>{rows.length ? 'Nothing matches.' : `No ${entity.label.toLowerCase()} yet.`}</h2><p>{rows.length ? 'Try a different search or status.' : `Add your first ${entity.singular} to see it here.`}</p>{!rows.length && <Link to={`/${entity.key}/new`} className="button button-primary"><Icon name="plus" /> New {entity.singular}</Link>}</div>}
+
+    {pendingDelete && <ConfirmDialog title={`Delete “${title(pendingDelete)}”?`} text={`It will be removed from the ${SITES[entity.site].label.toLowerCase()} straight away. This cannot be undone.`} onConfirm={remove} onCancel={() => setPendingDelete(null)} busy={busy} />}
+  </>;
+}
+
+// ---------------------------------------------------------------------------
+// Editor
+// ---------------------------------------------------------------------------
+function toForm(entity, row, ctx) {
+  const base = entity.blank(ctx);
+  const form = { ...base };
+  for (const column of entity.columns) {
+    const value = row?.[column];
+    form[column] = value === null || value === undefined ? base[column] : value;
+  }
+  return { ...form, ...(entity.fromRow ? entity.fromRow(row) : {}) };
+}
+
+function EditView({ entity, id }) {
+  const isNew = id === 'new';
+  const titleKey = entity.titleKey;
+  const [row, setRow] = useState(null);
+  const [form, setForm] = useState(null);
+  const [ctx, setCtx] = useState({});
+  const [slugTouched, setSlugTouched] = useState(!isNew);
+  const [loadError, setLoadError] = useState('');
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const initialRef = useRef('');
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [context, result] = await Promise.all([
+        entity.loadContext ? entity.loadContext() : {},
+        isNew ? { data: null, error: null } : supabase.from(entity.table).select('*').eq('id', id).maybeSingle(),
+      ]);
+      if (!active) return;
+      setCtx(context);
+      if (!isNew && (result.error || !result.data)) { setLoadError(result.error ? friendlyError(result.error) : `This ${entity.singular} no longer exists.`); return; }
+      const next = isNew ? entity.blank(context) : toForm(entity, result.data, context);
+      setRow(result.data); setForm(next);
+      initialRef.current = JSON.stringify(next);
+    })();
+    return () => { active = false; };
+  }, [entity, id, isNew]);
+
+  const dirty = form !== null && JSON.stringify(form) !== initialRef.current;
+  useEffect(() => {
+    leaveGuard = dirty ? () => window.confirm('You have unsaved changes. Leave without saving?') : null;
+    const onBeforeUnload = event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => { leaveGuard = null; window.removeEventListener('beforeunload', onBeforeUnload); };
+  }, [dirty]);
+
+  const set = (key, value) => { setForm(f => ({ ...f, [key]: value })); setErrors(e => ({ ...e, [key]: undefined })); };
+  const setTitle = value => { setForm(f => ({ ...f, [titleKey]: value, slug: slugTouched ? f.slug : slugify(value) })); setErrors(e => ({ ...e, [titleKey]: undefined, slug: undefined })); };
+  const setSlug = value => { setSlugTouched(true); set('slug', value); };
+
+  const save = async event => {
+    event?.preventDefault();
+    if (!form || saving) return;
+    const nextErrors = entity.validate(form);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) { toast('Check the highlighted fields.', 'error'); return; }
+    setSaving(true);
+    const payload = entity.toPayload(form);
+    const query = isNew ? supabase.from(entity.table).insert(payload) : supabase.from(entity.table).update(payload).eq('id', id);
+    const { data, error } = await query.select().single();
+    setSaving(false);
+    if (error) {
+      if (error.code === '23505') setErrors(e => ({ ...e, [/_code_key/.test(error.message) ? 'code' : 'slug']: friendlyError(error) }));
+      toast(friendlyError(error), 'error'); return;
+    }
+    const next = toForm(entity, data, ctx);
+    setRow(data); setForm(next); setSlugTouched(true);
+    initialRef.current = JSON.stringify(next);
+    leaveGuard = null;
+    toast(data.status === 'published' ? `Saved and live on the ${SITES[entity.site].label.toLowerCase()}.` : 'Saved as draft.');
+    if (isNew) navigate(`/${entity.key}/${data.id}`, { replace: true });
+  };
+
+  // Ctrl/Cmd + S saves.
+  const saveRef = useRef(save); saveRef.current = save;
+  useEffect(() => {
+    const onKey = event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveRef.current(); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  const remove = async () => {
+    setDeleting(true);
+    const { error } = await supabase.from(entity.table).delete().eq('id', id);
+    setDeleting(false);
+    if (error) { toast(friendlyError(error), 'error'); return; }
+    leaveGuard = null;
+    toast(`Deleted “${row[titleKey]}”.`);
+    navigate(`/${entity.key}`, { replace: true });
+  };
+
+  if (loadError) return <div className="adm-empty"><h2>{loadError}</h2><Link to={`/${entity.key}`} className="button button-secondary">Back to {entity.label.toLowerCase()}</Link></div>;
+  if (!form) return <div className="adm-loading" aria-busy="true">Loading…</div>;
+
+  const { Form, Preview } = entity;
+  return <form className="adm-editor" onSubmit={save} noValidate>
+    <div className="adm-head">
+      <div><Link to={`/${entity.key}`} className="adm-back">← {entity.label}</Link><h1>{isNew ? `New ${entity.singular}` : form[titleKey] || 'Untitled'}</h1></div>
+      <div className="adm-head-actions">
+        {!isNew && row?.status === 'published' && siteLink(entity.site, entity.publicPath(row, ctx)) && <a className="button button-secondary" href={siteLink(entity.site, entity.publicPath(row, ctx))} target="_blank" rel="noopener noreferrer"><Icon name="external" /> View on {SITES[entity.site].label.toLowerCase()}</a>}
+      </div>
+    </div>
+
+    <div className="adm-form-grid">
+      <div className="adm-form-main"><Form {...{ form, set, setForm, errors, ctx, setCtx, isNew, setTitle, setSlug }} /></div>
+      <aside className="adm-form-side">
+        <section className="adm-card">
+          <h2>Publishing</h2>
+          <Segmented label="Status" value={form.status} onChange={value => set('status', value)} options={[['draft', 'Draft'], ['published', 'Published']]} />
+          <Switch label="Featured" hint="Shown first where featured items are highlighted." checked={form.featured} onChange={value => set('featured', value)} />
+          <Field label="Position" hint="Lower numbers show first."><input type="number" value={form.sort_order} onChange={event => set('sort_order', event.target.value)} /></Field>
+          {!isNew && row && <dl className="adm-meta"><div><dt>Created</dt><dd>{fmtDate(row.created_at)}</dd></div><div><dt>Updated</dt><dd>{fmtDate(row.updated_at)}</dd></div></dl>}
+        </section>
+        <section className="adm-card adm-preview"><h2>Preview</h2><Preview form={form} ctx={ctx} /></section>
+        {!isNew && <button className="adm-delete-link" type="button" onClick={() => setConfirmDelete(true)}><Icon name="trash" /> Delete {entity.singular}</button>}
+      </aside>
+    </div>
+
+    <div className={`adm-savebar ${dirty || isNew ? 'is-visible' : ''}`}>
+      <div className="adm-container adm-savebar-inner">
+        <span>{isNew ? `New ${entity.singular}` : 'Unsaved changes'}</span>
+        <div>
+          <button className="button button-secondary" type="button" onClick={() => navigate(`/${entity.key}`)} disabled={saving}>Cancel</button>
+          <button className="button button-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : form.status === 'published' ? 'Save & publish' : 'Save draft'}</button>
+        </div>
+      </div>
+    </div>
+
+    {confirmDelete && <ConfirmDialog title={`Delete “${row[titleKey]}”?`} text={`It will be removed from the ${SITES[entity.site].label.toLowerCase()} straight away. This cannot be undone.`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} busy={deleting} />}
+  </form>;
+}
+
+// ---------------------------------------------------------------------------
+// Root
+// ---------------------------------------------------------------------------
+export default function AdminApp() {
+  const path = useAdminPath();
+  const auth = useAdminSession();
+
+  useEffect(() => {
+    document.title = 'Admin | Yusuf Aiman';
+    let robots = document.querySelector('meta[name="robots"]');
+    if (!robots) { robots = document.createElement('meta'); robots.name = 'robots'; document.head.appendChild(robots); }
+    robots.content = 'noindex, nofollow';
+  }, []);
+
+  const [section = GROUPS[0].entities[0], id] = path.split('/').filter(Boolean);
+  const entity = ENTITIES[section];
+  useEffect(() => { if (!entity && auth.status === 'admin') navigate(`/${GROUPS[0].entities[0]}`, { replace: true }); }, [entity, auth.status]);
+
+  if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
+  if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
+  if (auth.status === 'signed-out') return <LoginView />;
+  if (auth.status === 'error') return <Notice title="Something went wrong." text={auth.error}><button className="button button-primary adm-block" type="button" onClick={() => window.location.reload()}>Reload</button></Notice>;
+  if (auth.status === 'not-admin') return <Notice title="No admin access." text={`${auth.session.user.email} is signed in but is not an admin.`}><button className="button button-primary adm-block" type="button" onClick={() => supabase.auth.signOut()}>Sign out</button></Notice>;
+  if (!entity) return null;
+
+  return <AdminShell session={auth.session} entityKey={entity.key}>
+    <SiteContext.Provider value={entity.site}>
+      {id ? <EditView key={`${entity.key}-${id}`} entity={entity} id={id} /> : <ListView key={entity.key} entity={entity} />}
+    </SiteContext.Provider>
+  </AdminShell>;
+}
