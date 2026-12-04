@@ -329,3 +329,4 @@
 .adm-skill-group button:hover { border-color:var(--fg); color:var(--fg); }
 .adm-skill-group button.is-on { border-color:var(--inv-bg); background:var(--inv-bg); color:var(--inv-fg); }
 .adm-skill-mark img { width:100%; height:100%; padding:6px; object-fit:contain; }
+.adm-note.is-ok { color:var(--fg); }

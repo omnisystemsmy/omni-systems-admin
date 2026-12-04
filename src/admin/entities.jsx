@@ -376,51 +376,159 @@ async function distinctTags(table, column) {
   return [...new Set((data || []).flatMap(r => r[column] || []))].sort((a, b) => a.localeCompare(b));
 }
 
+// The project page (projects.details). Repeatable parts use ItemsField; plain lists use LinesField.
+const DETAIL_ITEMS = {
+  challenges: { itemsLabel: 'Challenges', add: 'Add challenge', fields: [['title', 'Challenge', 'Fragmented information'], ['text', 'Description', '', true]] },
+  features: { itemsLabel: 'Features', add: 'Add feature', fields: [['title', 'Feature', 'Dashboard'], ['text', 'What it does', '', true]] },
+  stack: { itemsLabel: 'Technologies', add: 'Add technology', fields: [['title', 'Technology', 'Next.js'], ['meta', 'Used for', 'Frontend'], ['text', 'How it was used', '', true]] },
+  architecture: { itemsLabel: 'Parts', add: 'Add part', fields: [['title', 'Part', 'Next.js + React'], ['text', 'Its role', '', true]] },
+  process: { itemsLabel: 'Steps', add: 'Add step', fields: [['title', 'Step', 'Understand the operation'], ['text', 'What happened', '', true]] },
+  insights: { itemsLabel: 'Insights', add: 'Add insight', fields: [['title', 'Title', 'Connected records need clear boundaries'], ['challenge', 'Challenge', '', true], ['approach', 'Approach', '', true], ['solution', 'Solution', '', true], ['learning', 'Learning', '', true]] },
+  gallery: { itemsLabel: 'Images', add: 'Add image', fields: [['image', 'Image', '', false, 'image'], ['title', 'Caption', 'Dashboard'], ['text', 'Note', '', true]] },
+  links: { itemsLabel: 'Links', add: 'Add link', fields: [['title', 'Label', 'Repository'], ['url', 'URL', 'https://']] },
+};
+const DETAIL_TEXT = ['year', 'organisation', 'role', 'type', 'overview', 'background', 'solution', 'architectureSummary'];
+const DETAIL_LINES = ['objectives', 'contributions', 'outcomes'];
+
+const readDetails = raw => {
+  const d = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    ...Object.fromEntries(DETAIL_TEXT.map(key => [key, typeof d[key] === 'string' ? d[key] : ''])),
+    ...Object.fromEntries(DETAIL_LINES.map(key => [key, Array.isArray(d[key]) ? d[key].map(String) : []])),
+    ...Object.fromEntries(Object.keys(DETAIL_ITEMS).map(key => [key, Array.isArray(d[key]) ? d[key] : []])),
+  };
+};
+const writeDetails = d => {
+  const out = {};
+  for (const key of DETAIL_TEXT) if (d[key]?.trim()) out[key] = d[key].trim();
+  for (const key of DETAIL_LINES) { const list = d[key].map(s => s.trim()).filter(Boolean); if (list.length) out[key] = list; }
+  for (const [key, config] of Object.entries(DETAIL_ITEMS)) { const list = cleanRows(config, d[key]); if (list.length) out[key] = list; }
+  return out;
+};
+// What a published project page must have.
+const detailGaps = d => [
+  !d.role?.trim() && 'role', !d.year?.trim() && 'year', !d.overview?.trim() && 'overview', !d.solution?.trim() && 'solution',
+  cleanRows(DETAIL_ITEMS.features, d.features || []).length < 2 && 'features', !(d.outcomes || []).some(s => s.trim()) && 'outcomes',
+].filter(Boolean);
+
 const projects = {
   key: 'projects', site: 'portfolio', table: 'projects', label: 'Projects', singular: 'project', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Stage',
-  columns: ['name', 'slug', 'category', 'stage', 'description', 'summary', 'technologies', 'cover_url', 'live_url', 'details_available', 'featured', 'status', 'sort_order'],
-  blank: () => ({ name: '', slug: '', category: 'Websites', stage: 'In development', description: '', summary: '', technologies: [], cover_url: '', live_url: '', details_available: false, featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['name', 'slug', 'category', 'stage', 'description', 'summary', 'technologies', 'cover_url', 'live_url', 'details', 'featured', 'status', 'sort_order'],
+  blank: () => ({ name: '', slug: '', category: 'Websites', stage: 'In development', description: '', summary: '', technologies: [], cover_url: '', live_url: '', details: readDetails({}), featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ details: readDetails(row?.details) }),
   loadContext: async () => {
     const [categories, technologies] = await Promise.all([distinct('projects', 'category', PROJECT_CATEGORIES), distinctTags('projects', 'technologies')]);
     return { categories, technologies };
   },
-  validate: form => linkCheck(commonChecks(form, 'name'), 'live_url', form.live_url),
+  validate: form => {
+    const errors = linkCheck(commonChecks(form, 'name'), 'live_url', form.live_url);
+    if (!form.description.trim()) errors.description = 'Add a short description: it is the card text and the page intro.';
+    const d = form.details;
+    if (form.status === 'published') {
+      const messages = { role: 'Add your role.', year: 'Add the year.', overview: 'Write the overview.', solution: 'Describe the solution.', features: 'Add at least two features.', outcomes: 'Add at least one outcome.' };
+      for (const gap of detailGaps(d)) errors[`d_${gap}`] = messages[gap];
+    }
+    d.links.forEach((link, i) => { if (link.url?.trim() && !isHttpUrl(link.url)) errors.d_links = `Link ${i + 1}: start the URL with https://`; });
+    return errors;
+  },
   toPayload: form => ({
     ...commonPayload(form, 'name'), category: form.category.trim() || 'Websites', stage: form.stage,
     description: form.description.trim(), summary: form.summary.trim(), technologies: form.technologies,
-    cover_url: nil(form.cover_url), live_url: nil(form.live_url), details_available: Boolean(form.details_available),
+    cover_url: nil(form.cover_url), live_url: nil(form.live_url), details: writeDetails(form.details),
   }),
-  Form: ({ form, set, errors, ctx, setTitle, setSlug }) => <>
-    <section className="adm-card">
-      <h2>Details</h2>
-      <TitleSlug label="Project name" placeholder="e.g. MyMedik Mobile Application" titleKey="name" prefix="/projects/" {...{ form, errors, setTitle, setSlug }} />
-      <div className="adm-two">
-        <CreatableSelect label="Category" value={form.category} options={asOptions([...new Set([...(ctx.categories || PROJECT_CATEGORIES), form.category].filter(Boolean))])} onChange={value => set('category', value)} onCreate={keepNew} hint="A filter on the Projects page." />
-        <Segmented label="Stage" value={form.stage} onChange={value => set('stage', value)} options={[['Completed', 'Completed'], ['In development', 'In development']]} />
-      </div>
-      <Field label="Short description" hint={`${form.description.length}/200 · shown on the card`}><textarea rows={2} value={form.description} onChange={event => set('description', event.target.value)} maxLength={200} /></Field>
-      <Field label="Summary" hint="A few sentences for the project page."><textarea rows={4} value={form.summary} onChange={event => set('summary', event.target.value)} maxLength={1200} /></Field>
-      <TagInput label="Technologies" value={form.technologies} onChange={value => set('technologies', value)} placeholder="Flutter, Supabase…" suggestions={asOptions(ctx.technologies || [])} />
-    </section>
-    <section className="adm-card">
-      <h2>Cover</h2>
-      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`projects/${form.slug}`} />
-    </section>
-    <section className="adm-card">
-      <h2>Links</h2>
-      <Field label="Live link" error={errors.live_url} hint="Optional: the website, store page or demo."><input type="url" value={form.live_url || ''} onChange={event => set('live_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.live_url} /></Field>
-      <Switch label="Case study page" hint="Turn on when the portfolio has a full case study for this project. Case studies are still written in the portfolio's code." checked={form.details_available} onChange={value => set('details_available', value)} />
-    </section>
-  </>,
+  Form: ({ form, set, errors, ctx, setTitle, setSlug }) => {
+    const d = form.details;
+    const setD = (key, value) => set('details', { ...form.details, [key]: value });
+    const text = (key, label, props = {}) => <Field label={label} error={errors[`d_${key}`]} hint={props.hint}>
+      {props.rows ? <textarea rows={props.rows} value={d[key]} onChange={event => setD(key, event.target.value)} placeholder={props.placeholder} aria-invalid={!!errors[`d_${key}`]} />
+        : <input value={d[key]} onChange={event => setD(key, event.target.value)} placeholder={props.placeholder} aria-invalid={!!errors[`d_${key}`]} />}
+    </Field>;
+    const items = (key, hint) => <>
+      {hint && <p className="adm-note">{hint}</p>}
+      {errors[`d_${key}`] && <p className="adm-error" role="alert">{errors[`d_${key}`]}</p>}
+      <ItemsField config={DETAIL_ITEMS[key]} value={d[key]} onChange={value => setD(key, value)} folder={`projects/${form.slug || 'new'}`} />
+    </>;
+    const lines = (key, label, placeholder) => <>
+      {errors[`d_${key}`] && <p className="adm-error" role="alert">{errors[`d_${key}`]}</p>}
+      <LinesField label={label} value={d[key]} onChange={value => setD(key, value)} placeholder={placeholder} />
+    </>;
+    const gaps = detailGaps(d);
+    return <>
+      <section className="adm-card">
+        <h2>Card</h2>
+        <TitleSlug label="Project name" placeholder="e.g. MyMedik Mobile Application" titleKey="name" prefix="/projects/" {...{ form, errors, setTitle, setSlug }} />
+        <div className="adm-two">
+          <CreatableSelect label="Category" value={form.category} options={asOptions([...new Set([...(ctx.categories || PROJECT_CATEGORIES), form.category].filter(Boolean))])} onChange={value => set('category', value)} onCreate={keepNew} hint="A filter on the Projects page." />
+          <Segmented label="Stage" value={form.stage} onChange={value => set('stage', value)} options={[['Completed', 'Completed'], ['In development', 'In development']]} />
+        </div>
+        <Field label="Short description" error={errors.description} hint={`${form.description.length}/200 · the card text and the intro at the top of the project page`}><textarea rows={2} value={form.description} onChange={event => set('description', event.target.value)} maxLength={200} aria-invalid={!!errors.description} /></Field>
+        <Field label="Summary" hint="One or two sentences. Used as the overview when the overview below is empty."><textarea rows={3} value={form.summary} onChange={event => set('summary', event.target.value)} maxLength={1200} /></Field>
+        <TagInput label="Technologies" value={form.technologies} onChange={value => set('technologies', value)} placeholder="Flutter, Supabase…" suggestions={asOptions(ctx.technologies || [])} hint="Shown as logo pills; names that match a skill use its logo." />
+      </section>
+      <section className="adm-card">
+        <h2>Cover & links</h2>
+        <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`projects/${form.slug}`} />
+        <Field label="Live link" error={errors.live_url} hint="Optional: the website, store page or demo. Shown as the main button."><input type="url" value={form.live_url || ''} onChange={event => set('live_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.live_url} /></Field>
+        {items('links', 'Other links (repository, related product…). Optional.')}
+      </section>
+
+      <section className="adm-card">
+        <h2>Project page · basics</h2>
+        <p className={gaps.length ? 'adm-note' : 'adm-note is-ok'}>{gaps.length
+          ? `Required before publishing: ${gaps.map(g => ({ role: 'role', year: 'year', overview: 'overview', solution: 'solution', features: '2+ features', outcomes: '1+ outcome' }[g])).join(', ')}. Drafts can be saved without them.`
+          : 'The required parts of the project page are filled in.'}</p>
+        <div className="adm-two">
+          {text('role', 'My role *', { placeholder: 'Founder & Full-Stack Developer' })}
+          {text('year', 'Year *', { placeholder: '2026' })}
+        </div>
+        <div className="adm-two">
+          {text('organisation', 'Organisation / client', { placeholder: 'Omni Systems Technology' })}
+          {text('type', 'Project type', { placeholder: 'Internal business management platform' })}
+        </div>
+        {text('overview', 'Overview *', { rows: 6, hint: 'What it is and why it matters. Leave a blank line between paragraphs.' })}
+        {text('background', 'Background', { rows: 4, hint: 'Optional: the context it came from.' })}
+      </section>
+      <section className="adm-card">
+        <h2>Problem & goals</h2>
+        {items('challenges', 'The problems it addresses.')}
+        {lines('objectives', 'Goals', 'Centralise essential business operations.')}
+      </section>
+      <section className="adm-card">
+        <h2>Solution & features</h2>
+        {text('solution', 'Solution *', { rows: 5, hint: 'How it solves the problem. Blank line between paragraphs.' })}
+        {items('features', 'At least two for a published project.')}
+      </section>
+      <section className="adm-card">
+        <h2>Stack & architecture</h2>
+        {items('stack', 'Optional: what each technology did here. The pills come from Technologies above.')}
+        {text('architectureSummary', 'Architecture summary', { rows: 3 })}
+        {items('architecture', 'Optional: the main parts and how they connect, in order.')}
+      </section>
+      <section className="adm-card">
+        <h2>My role & process</h2>
+        {lines('contributions', 'What I did', 'Developed the frontend and integrated the backend.')}
+        {items('process', 'Optional: how it was built, step by step.')}
+      </section>
+      <section className="adm-card">
+        <h2>Engineering insights</h2>
+        {items('insights', 'Optional: a challenge, how you approached it, the solution and the lesson.')}
+      </section>
+      <section className="adm-card">
+        <h2>Outcome & gallery</h2>
+        {lines('outcomes', 'Outcomes *', 'A working platform used for daily operations.')}
+        {items('gallery', 'Screenshots shown in a grid. PNG, JPG, WebP or AVIF.')}
+      </section>
+    </>;
+  },
   Preview: ({ form }) => <div className="adm-preview-card">
     <div className="adm-preview-media">{form.cover_url ? <SiteImg src={form.cover_url} alt="" /> : <span>{(form.name || 'New').split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</span>}<i>{form.category}</i></div>
-    <div className="adm-preview-body"><small>{form.stage}</small><b>{form.name || 'Untitled project'}</b><p>{form.description || 'Description appears here.'}</p></div>
-    <div className="adm-preview-foot"><span className="adm-price is-soon">{form.technologies.slice(0, 3).join(' · ') || 'Technologies'}</span></div>
+    <div className="adm-preview-body"><small>{form.stage}{form.details.year ? ` · ${form.details.year}` : ''}</small><b>{form.name || 'Untitled project'}</b><p>{form.description || 'Description appears here.'}</p></div>
+    <div className="adm-preview-foot"><span className={`adm-price ${detailGaps(form.details).length ? 'is-soon' : 'is-free'}`}>{detailGaps(form.details).length ? 'Page incomplete' : 'Page complete'}</span></div>
   </div>,
   row: {
     thumb: row => ({ img: row.cover_url, text: row.name }),
-    sub: row => `/${row.slug}${row.details_available ? ' · case study' : ''}`,
+    sub: row => `/${row.slug} · ${detailGaps(readDetails(row.details)).length ? 'page incomplete' : 'page complete'}`,
     group: row => row.category,
     price: row => (row.stage === 'Completed' ? { kind: 'free', label: 'Completed' } : { kind: 'soon', label: 'In development' }),
   },
@@ -647,7 +755,8 @@ const ABOUT_KINDS = {
 };
 
 // Repeatable rows for a section's items, with move and remove.
-function ItemsField({ kind, config: given, value, onChange }) {
+// A field is [key, label, placeholder, long, type]; type 'image' gives an upload (stored in covers/<folder>).
+function ItemsField({ kind, config: given, value, onChange, folder = 'items' }) {
   const config = given || ABOUT_KINDS[kind];
   if (!config?.fields) return null;
   const update = (index, key, text) => onChange(value.map((item, i) => (i === index ? { ...item, [key]: text } : item)));
@@ -663,7 +772,9 @@ function ItemsField({ kind, config: given, value, onChange }) {
         <button type="button" onClick={() => onChange(value.filter((_, i) => i !== index))} aria-label="Remove">Remove</button>
       </div>
       <div className={config.fields.length > 2 ? 'adm-item-fields is-wide' : 'adm-item-fields'}>
-        {config.fields.map(([key, label, placeholder, long]) => <Field key={key} label={label} className={long ? 'adm-item-long' : ''}>
+        {config.fields.map(([key, label, placeholder, long, type]) => type === 'image'
+          ? <div key={key} className="adm-item-long"><UploadField label={label} bucket="covers" value={item[key] || ''} onChange={url => update(index, key, url)} folder={folder} /></div>
+          : <Field key={key} label={label} className={long ? 'adm-item-long' : ''}>
           {long ? <textarea rows={2} value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />
             : <input value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />}
         </Field>)}
@@ -801,7 +912,7 @@ async function resumeOptions() {
 const cleanEntries = list => list.map(entry => ({ slug: entry.slug, bullets: (entry.bullets || []).map(b => b.trim()).filter(Boolean) }));
 const cleanRows = (config, list) => {
   const keys = config.fields.map(([key]) => key);
-  return list.map(item => Object.fromEntries(keys.map(key => [key, String(item[key] || '').trim()]).filter(([, v]) => v))).filter(item => item.title || item.text);
+  return list.map(item => Object.fromEntries(keys.map(key => [key, String(item[key] || '').trim()]).filter(([, v]) => v))).filter(item => Object.keys(item).length > 0);
 };
 
 const resumes = {

@@ -127,12 +127,14 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000100_about_sections.sql` | `about_sections` (the About page), same conventions and RLS |
 | `20261205000200_resumes.sql` | `resumes` (the Resume builder), same conventions and RLS |
 | `20261205000300_skill_logos.sql` | `skills.logo_url`: optional uploaded logo (shown instead of the built-in brand icon) |
+| `20261205000400_project_details.sql` | `projects.details` (jsonb): everything on a project's page beyond the card |
 
-All nine are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
+All ten are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
 - `supabase/seed-experiences-achievements.sql`: `node --experimental-strip-types scripts/generate-work-seed.mjs`
 - `supabase/seed-about.sql`: `node --experimental-strip-types scripts/generate-about-seed.mjs`
 - `supabase/seed-resume.sql`: `node --experimental-strip-types scripts/generate-resume-seed.mjs` RLS on the portfolio tables was checked with the publishable key on 2026-12-04: anonymous inserts are refused, and reads return only published rows.
+- `supabase/seed-project-details.sql` (fill-only: sets details only where still empty): `node --experimental-strip-types scripts/generate-project-details-seed.mjs`
 
 ## Deploy
 
