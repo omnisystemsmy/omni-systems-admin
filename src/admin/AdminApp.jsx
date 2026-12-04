@@ -9,6 +9,7 @@ import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
 import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
 import Dashboard from './Dashboard';
 import Social from './social/Social';
+import { CommandPalette, NAV, Notifications } from './chrome';
 import './admin.css';
 
 // ---------------------------------------------------------------------------
@@ -129,34 +130,98 @@ function AccountMenu({ email }) {
   </div>;
 }
 
-// Two rows. Top: brand, links to both live sites, theme and account.
-// Below: every section in one bar, grouped by site, with Dashboard first. The active one is underlined.
+// Sidebar (Overview, Social, Hub, Portfolio) + a top bar with the sidebar toggle, global search and notifications.
+// Desktop: the sidebar collapses to icons (remembered in this browser). Under 1024px it slides in as a drawer.
+const SIDE_KEY = 'ya-admin-side';
+const isWide = () => window.matchMedia('(min-width: 1024px)').matches;
+
 function AdminShell({ session, entityKey, children }) {
-  const navRef = useRef(null);
-  useEffect(() => { navRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [entityKey]);
-  return <div className="adm">
-    <header className="adm-top">
-      <div className="adm-container adm-top-inner">
-        <Link to="/" className="adm-brand"><Brand /></Link>
-        <div className="adm-top-actions">
-          {Object.entries(SITES).filter(([, site]) => site.url).map(([key, site]) => <a key={key} className="adm-site-link" href={site.url} target="_blank" rel="noopener noreferrer">{site.label}<Icon name="external" /></a>)}
-          <span className="adm-top-sep" aria-hidden="true" />
+  const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDE_KEY) === 'collapsed');
+  const [searching, setSearching] = useState(false);
+  const [hint, setHint] = useState(null);
+  const sideRef = useRef(null);
+  const toggleRef = useRef(null);
+  const email = session.user.email;
+
+  useEffect(() => { setOpen(false); }, [entityKey]);
+  useEffect(() => { localStorage.setItem(SIDE_KEY, collapsed ? 'collapsed' : 'open'); }, [collapsed]);
+  useEffect(() => {
+    if (!open) return undefined;
+    document.body.style.overflow = 'hidden';
+    sideRef.current?.querySelector('[aria-current], a')?.focus();
+    const onKey = event => { if (event.key === 'Escape') { setOpen(false); toggleRef.current?.focus(); } };
+    document.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  // Ctrl/⌘ K opens search from anywhere.
+  useEffect(() => {
+    const onKey = event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setSearching(true); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  const toggleSide = () => (isWide() ? setCollapsed(c => !c) : setOpen(true));
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const tip = label => (collapsed ? label : undefined);
+  // Collapsed sidebar: show the label of the hovered or focused icon beside the rail.
+  const showHint = event => {
+    const el = collapsed && isWide() ? event.target.closest?.('[data-tip]') : null;
+    if (!el) { setHint(null); return; }
+    const box = el.getBoundingClientRect();
+    setHint({ text: el.dataset.tip, top: box.top + box.height / 2 });
+  };
+
+  return <div className={`adm adm-shell${open ? ' is-nav-open' : ''}${collapsed ? ' is-collapsed' : ''}`}>
+    <aside className="adm-side" id="adm-side" ref={sideRef} aria-label="Admin"
+      onMouseOver={showHint} onFocus={showHint} onMouseLeave={() => setHint(null)} onBlur={() => setHint(null)} onScroll={() => setHint(null)}>
+      <div className="adm-side-head">
+        <Link to="/" className="adm-brand" data-tip={tip('Dashboard')} aria-label={tip('Dashboard')}><Brand /></Link>
+        <button type="button" className="adm-icon-btn adm-side-close" onClick={() => { setOpen(false); toggleRef.current?.focus(); }} aria-label="Close menu"><Icon name="close" /></button>
+      </div>
+      <nav className="adm-side-nav">
+        {NAV.map(section => <div className="adm-side-section" key={section.label}>
+          <p className="adm-side-label" aria-hidden="true">{section.label}</p>
+          <ul aria-label={section.label}>
+            {section.items.map(([key, to, label, icon]) => <li key={key}>
+              <Link to={to} className={entityKey === key ? 'active' : ''} aria-current={entityKey === key ? 'page' : undefined} data-tip={tip(label)} aria-label={tip(label)}><Icon name={icon} /><span>{label}</span></Link>
+            </li>)}
+          </ul>
+        </div>)}
+      </nav>
+      <div className="adm-side-foot">
+        <ul aria-label="Live sites">
+          {Object.entries(SITES).filter(([, site]) => site.url).map(([key, site]) => <li key={key}>
+            <a href={site.url} target="_blank" rel="noopener noreferrer" data-tip={tip(`Open ${site.label}`)} aria-label={tip(`Open ${site.label}`)}><Icon name="globe" /><span>{site.label}</span><Icon name="external" /></a>
+          </li>)}
+        </ul>
+        <div className="adm-side-user">
+          <AccountMenu email={email} />
+          <span className="adm-side-email" title={email}>{email}</span>
           <ThemeToggle />
-          <AccountMenu email={session.user.email} />
         </div>
       </div>
-      <div className="adm-container">
-        <nav className="adm-nav" aria-label="Sections" ref={navRef}>
-          <Link to="/" className={entityKey === 'dashboard' ? 'active' : ''} aria-current={entityKey === 'dashboard' ? 'page' : undefined}><Icon name="grid" /> Dashboard</Link>
-          <Link to="/social" className={entityKey === 'social' ? 'active' : ''} aria-current={entityKey === 'social' ? 'page' : undefined}><Icon name="share" /> Social</Link>
-          {GROUPS.map(group => <div className="adm-nav-group" role="group" aria-label={group.label} key={group.key}>
-            <span className="adm-nav-label" aria-hidden="true">{group.label}</span>
-            {group.entities.map(key => ENTITIES[key]).map(entity => <Link key={entity.key} to={`/${entity.key}`} className={entityKey === entity.key ? 'active' : ''} aria-current={entityKey === entity.key ? 'page' : undefined}>{entity.label}</Link>)}
-          </div>)}
-        </nav>
-      </div>
-    </header>
-    <main className="adm-container adm-main">{children}</main>
+    </aside>
+    {hint && <div className="adm-side-hint" role="tooltip" style={{ top: hint.top }}>{hint.text}</div>}
+    <div className="adm-scrim" onClick={() => setOpen(false)} aria-hidden="true" />
+
+    <div className="adm-body">
+      <header className="adm-topbar">
+        <button ref={toggleRef} type="button" className="adm-icon-btn adm-side-toggle" onClick={toggleSide}
+          aria-label={isWide() ? (collapsed ? 'Expand sidebar' : 'Collapse sidebar') : 'Open menu'} aria-expanded={isWide() ? !collapsed : open} aria-controls="adm-side"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="panel" /></button>
+        <Link to="/" className="adm-brand adm-topbar-brand"><Brand /></Link>
+        <button type="button" className="adm-search-trigger" onClick={() => setSearching(true)} aria-label="Search">
+          <Icon name="search" /><span>Search pages, content, posts…</span><kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
+        </button>
+        <div className="adm-topbar-actions">
+          <Notifications Link={Link} />
+          <span className="adm-topbar-theme"><ThemeToggle /></span>
+        </div>
+      </header>
+      <main className="adm-container adm-main">{children}</main>
+    </div>
+    <CommandPalette open={searching} onClose={() => setSearching(false)} navigate={navigate} />
     <Toasts />
   </div>;
 }
@@ -421,7 +486,8 @@ export default function AdminApp() {
   if (auth.status === 'not-admin') return <Notice title="No admin access." text={`${auth.session.user.email} is signed in but is not an admin.`}><button className="button button-primary adm-block" type="button" onClick={() => supabase.auth.signOut()}>Sign out</button></Notice>;
   if (isDashboard) return <AdminShell session={auth.session} entityKey="dashboard"><Dashboard Link={Link} /></AdminShell>;
   if (isSocial) {
-    return <AdminShell session={auth.session} entityKey="social"><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
+    const socialKey = id === 'calendar' || id === 'accounts' ? `social-${id}` : 'social-posts';
+    return <AdminShell session={auth.session} entityKey={socialKey}><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
   }
   if (!entity) return null;
 

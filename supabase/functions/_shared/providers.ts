@@ -48,7 +48,7 @@ export function authorizeUrl(provider: Provider, state: string): string {
     }
     case 'threads': {
       const [appId] = need('THREADS_APP_ID');
-      return `https://threads.net/oauth/authorize?${new URLSearchParams({ client_id: appId, redirect_uri: CALLBACK_URL, scope: 'threads_basic,threads_content_publish', response_type: 'code', state })}`;
+      return `https://threads.net/oauth/authorize?${new URLSearchParams({ client_id: appId, redirect_uri: CALLBACK_URL, scope: env('THREADS_SCOPES', 'threads_basic,threads_content_publish,threads_manage_replies'), response_type: 'code', state })}`;
     }
     case 'linkedin':
     case 'linkedin_org': {

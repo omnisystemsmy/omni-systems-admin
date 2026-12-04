@@ -5,7 +5,11 @@
 import { linkedinHeaders } from './providers.ts';
 import { GRAPH_VERSION, PlatformError, call, form } from './util.ts';
 
-export type Media = { url: string; type: 'image' | 'video'; mime?: string; size?: number; width?: number; height?: number; duration?: number; alt?: string };
+export type Media = {
+  url: string; type: 'image' | 'video'; mime?: string; size?: number; width?: number; height?: number; duration?: number; alt?: string;
+  cover_url?: string;   // video cover (JPEG made in the admin)
+  cover_time?: number;  // seconds into the video the cover was taken from
+};
 
 export type Ctx = {
   account: { external_id: string; name: string; handle?: string | null; profile_url?: string | null; meta: Record<string, any> };
@@ -25,9 +29,10 @@ const THREADS = 'https://graph.threads.net/v1.0';
 
 const images = (ctx: Ctx) => ctx.media.filter(m => m.type === 'image');
 const videos = (ctx: Ctx) => ctx.media.filter(m => m.type === 'video');
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(v => String(v).trim().replace(/^[@#]/, '')).filter(Boolean) : []);
 
-async function bytesOf(media: Media): Promise<Uint8Array<ArrayBuffer>> {
-  const res = await fetch(media.url);
+async function bytesOf(url: string): Promise<Uint8Array<ArrayBuffer>> {
+  const res = await fetch(url);
   if (!res.ok) throw new PlatformError(`Could not read the media file (${res.status}). Was it deleted?`);
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -42,7 +47,9 @@ async function facebook(ctx: Ctx): Promise<Step> {
   const pics = images(ctx);
 
   if (vids.length) {
-    const { data } = await call(`${GRAPH_VIDEO}/${page}/videos`, { method: 'POST', body: form({ file_url: vids[0].url, description: ctx.body, access_token }) }, 'Facebook video');
+    const { data } = await call(`${GRAPH_VIDEO}/${page}/videos`, {
+      method: 'POST', body: form({ file_url: vids[0].url, description: ctx.body, title: ctx.options.title || undefined, access_token }),
+    }, 'Facebook video');
     return { done: true, external_id: data.id, external_url: `https://www.facebook.com/${page}/videos/${data.id}` };
   }
   if (pics.length === 1) {
@@ -62,7 +69,8 @@ async function facebook(ctx: Ctx): Promise<Step> {
     const { data } = await call(`${GRAPH}/${page}/feed`, { method: 'POST', body }, 'Facebook post');
     return { done: true, external_id: data.id, external_url: `https://www.facebook.com/${data.id}` };
   }
-  const { data } = await call(`${GRAPH}/${page}/feed`, { method: 'POST', body: form({ message: ctx.body, access_token }) }, 'Facebook post');
+  const link = typeof ctx.options.link === 'string' && /^https?:\/\//.test(ctx.options.link) ? ctx.options.link : undefined;
+  const { data } = await call(`${GRAPH}/${page}/feed`, { method: 'POST', body: form({ message: ctx.body, link, access_token }) }, 'Facebook post');
   return { done: true, external_id: data.id, external_url: `https://www.facebook.com/${data.id}` };
 }
 
@@ -93,78 +101,113 @@ async function createContainer(api: ContainerApi, params: Record<string, unknown
   return data.id;
 }
 
-async function containerFlow(ctx: Ctx, api: ContainerApi): Promise<Step> {
-  const s = ctx.state;
+/** Create the container(s) for one post, wait until they are processed, publish. Progress lives in `s`. */
+async function publishContainer(ctx: Ctx, api: ContainerApi, media: Media[], s: Record<string, any>): Promise<{ wait: number } | { id: string }> {
   const token = ctx.token;
-
   if (!s.container) {
-    if (ctx.media.length > 1) {
+    if (media.length > 1) {
       s.children ||= [];
-      for (let i = s.children.length; i < ctx.media.length; i++) {
-        s.children.push(await createContainer(api, api.child(ctx.media[i]), token));
+      for (let i = s.children.length; i < media.length; i++) {
+        s.children.push(await createContainer(api, api.child(media[i]), token));
         await ctx.save();
       }
       for (const child of s.children) if ((await containerStatus(api, child, token)) !== 'FINISHED') return { wait: 15 };
       s.container = await createContainer(api, api.parent(s.children), token);
     } else {
-      s.container = await createContainer(api, api.single(ctx.media[0] || null), token);
+      s.container = await createContainer(api, api.single(media[0] || null), token);
     }
     await ctx.save();
   }
-
   if (!s.published_id) {
     const status = await containerStatus(api, s.container, token);
-    if (status !== 'FINISHED' && status !== 'PUBLISHED') return { wait: ctx.media.some(m => m.type === 'video') ? 20 : 8 };
+    if (status !== 'FINISHED' && status !== 'PUBLISHED') return { wait: media.some(m => m.type === 'video') ? 20 : 8 };
     const { data } = await call(api.publish, { method: 'POST', body: form({ creation_id: s.container, access_token: token }) }, `${api.label} publish`);
     s.published_id = data.id;
     await ctx.save();
   }
-
-  let permalink: string | null = null;
-  try {
-    const { data } = await call(`${api.base}/${s.published_id}?${new URLSearchParams({ fields: 'permalink', access_token: token })}`, {}, `${api.label} link`);
-    permalink = data.permalink || null;
-  } catch { /* the post is live; the link is a nice-to-have */ }
-  return { done: true, external_id: s.published_id, external_url: permalink };
+  return { id: s.published_id };
 }
 
-function instagram(ctx: Ctx): Promise<Step> {
+async function permalink(api: ContainerApi, id: string, token: string): Promise<string | null> {
+  try {
+    const { data } = await call(`${api.base}/${id}?${new URLSearchParams({ fields: 'permalink', access_token: token })}`, {}, `${api.label} link`);
+    return data.permalink || null;
+  } catch { return null; } // the post is live; the link is a nice-to-have
+}
+
+async function instagram(ctx: Ctx): Promise<Step> {
   if (!ctx.media.length) throw new PlatformError('Instagram needs at least one photo or video.');
   const ig = ctx.account.external_id;
   const caption = ctx.body;
   const shareToFeed = ctx.options.share_to_feed !== false;
-  return containerFlow(ctx, {
+  const collaborators = list(ctx.options.collaborators).slice(0, 3);
+  const collab = collaborators.length ? { collaborators: JSON.stringify(collaborators) } : {};
+  const cover = (m: Media) => (m.cover_url ? { cover_url: m.cover_url } : m.cover_time ? { thumb_offset: Math.round(m.cover_time * 1000) } : {});
+  const api: ContainerApi = {
     label: 'Instagram',
     create: `${GRAPH}/${ig}/media`,
     publish: `${GRAPH}/${ig}/media_publish`,
     base: GRAPH,
     statusField: 'status_code',
     single: m => (m!.type === 'video'
-      ? { media_type: 'REELS', video_url: m!.url, caption, share_to_feed: shareToFeed }
-      : { image_url: m!.url, caption, ...(m!.alt ? { alt_text: m!.alt } : {}) }),
+      ? { media_type: 'REELS', video_url: m!.url, caption, share_to_feed: shareToFeed, ...collab, ...cover(m!) }
+      : { image_url: m!.url, caption, ...collab, ...(m!.alt ? { alt_text: m!.alt } : {}) }),
     child: m => (m.type === 'video'
       ? { media_type: 'VIDEO', video_url: m.url, is_carousel_item: true }
-      : { image_url: m.url, is_carousel_item: true }),
-    parent: children => ({ media_type: 'CAROUSEL', children: children.join(','), caption }),
-  });
+      : { image_url: m.url, is_carousel_item: true, ...(m.alt ? { alt_text: m.alt } : {}) }),
+    parent: children => ({ media_type: 'CAROUSEL', children: children.join(','), caption, ...collab }),
+  };
+  const step = await publishContainer(ctx, api, ctx.media, ctx.state);
+  if ('wait' in step) return step;
+  return { done: true, external_id: step.id, external_url: await permalink(api, step.id, ctx.token) };
 }
 
-function threads(ctx: Ctx): Promise<Step> {
-  const text = ctx.body;
-  return containerFlow(ctx, {
+function threadsApi(text: string, replyTo?: string): ContainerApi {
+  const reply = replyTo ? { reply_to_id: replyTo } : {};
+  return {
     label: 'Threads',
     create: `${THREADS}/me/threads`,
     publish: `${THREADS}/me/threads_publish`,
     base: THREADS,
     statusField: 'status',
-    single: m => (!m ? { media_type: 'TEXT', text }
-      : m.type === 'video' ? { media_type: 'VIDEO', video_url: m.url, text }
-      : { media_type: 'IMAGE', image_url: m.url, text, ...(m.alt ? { alt_text: m.alt } : {}) }),
+    single: m => (!m ? { media_type: 'TEXT', text, ...reply }
+      : m.type === 'video' ? { media_type: 'VIDEO', video_url: m.url, text, ...reply }
+      : { media_type: 'IMAGE', image_url: m.url, text, ...reply, ...(m.alt ? { alt_text: m.alt } : {}) }),
     child: m => (m.type === 'video'
       ? { media_type: 'VIDEO', video_url: m.url, is_carousel_item: true }
-      : { media_type: 'IMAGE', image_url: m.url, is_carousel_item: true }),
-    parent: children => ({ media_type: 'CAROUSEL', children: children.join(','), text }),
-  });
+      : { media_type: 'IMAGE', image_url: m.url, is_carousel_item: true, ...(m.alt ? { alt_text: m.alt } : {}) }),
+    parent: children => ({ media_type: 'CAROUSEL', children: children.join(','), text, ...reply }),
+  };
+}
+
+/**
+ * Threads: the first post, then each extra part (options.thread) as a reply to the one before, so they read as one thread.
+ * Replies need the threads_manage_replies permission.
+ */
+async function threads(ctx: Ctx): Promise<Step> {
+  const s = ctx.state;
+  const first = threadsApi(ctx.body);
+  const main = await publishContainer(ctx, first, ctx.media, s);
+  if ('wait' in main) return main;
+
+  const parts = (Array.isArray(ctx.options.thread) ? ctx.options.thread : [])
+    .filter((p: any) => String(p?.text || '').trim() || p?.media?.length);
+  s.parts ||= [];
+  let previous: string = main.id;
+  for (let i = 0; i < parts.length; i++) {
+    if (!s.parts[i]) { s.parts[i] = {}; await ctx.save(); }
+    try {
+      const step = await publishContainer(ctx, threadsApi(String(parts[i].text || ''), previous), Array.isArray(parts[i].media) ? parts[i].media : [], s.parts[i]);
+      if ('wait' in step) return step;
+      previous = step.id;
+    } catch (error) {
+      if (error instanceof PlatformError && !error.retry && /permission|reply|OAuth|scope/i.test(error.message)) {
+        throw new PlatformError(`The first post is live, but part ${i + 2} of the thread failed: ${error.message}. Reconnect Threads after adding threads_manage_replies to the app.`);
+      }
+      throw error;
+    }
+  }
+  return { done: true, external_id: main.id, external_url: await permalink(first, main.id, ctx.token) };
 }
 
 // ---------------------------------------------------------------------------
@@ -191,16 +234,21 @@ async function linkedin(ctx: Ctx): Promise<Step> {
   const vid = videos(ctx)[0];
 
   if (vid && !s.video) {
-    const bytes = await bytesOf(vid);
+    const bytes = await bytesOf(vid.url);
     const { data } = await call('https://api.linkedin.com/rest/videos?action=initializeUpload', {
       method: 'POST', headers,
-      body: JSON.stringify({ initializeUploadRequest: { owner: author, fileSizeBytes: bytes.byteLength, uploadCaptions: false, uploadThumbnail: false } }),
+      body: JSON.stringify({ initializeUploadRequest: { owner: author, fileSizeBytes: bytes.byteLength, uploadCaptions: false, uploadThumbnail: !!vid.cover_url } }),
     }, 'LinkedIn video upload');
     const value = data.value;
     const etags: string[] = [];
     for (const part of value.uploadInstructions) {
       const { res } = await call(part.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes.slice(part.firstByte, part.lastByte + 1) }, 'LinkedIn video upload');
       etags.push(res.headers.get('etag') || '');
+    }
+    if (vid.cover_url && value.thumbnailUploadUrl) {
+      try {
+        await call(value.thumbnailUploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: await bytesOf(vid.cover_url) }, 'LinkedIn thumbnail');
+      } catch { /* the video still posts with LinkedIn's own frame */ }
     }
     await call('https://api.linkedin.com/rest/videos?action=finalizeUpload', {
       method: 'POST', headers,
@@ -223,7 +271,7 @@ async function linkedin(ctx: Ctx): Promise<Step> {
       const { data } = await call('https://api.linkedin.com/rest/images?action=initializeUpload', {
         method: 'POST', headers, body: JSON.stringify({ initializeUploadRequest: { owner: author } }),
       }, 'LinkedIn image upload');
-      await call(data.value.uploadUrl, { method: 'PUT', headers: { Authorization: `Bearer ${ctx.token}` }, body: await bytesOf(pics[i]) }, 'LinkedIn image upload');
+      await call(data.value.uploadUrl, { method: 'PUT', headers: { Authorization: `Bearer ${ctx.token}` }, body: await bytesOf(pics[i].url) }, 'LinkedIn image upload');
       s.images.push(data.value.image);
       await ctx.save();
     }
@@ -232,10 +280,10 @@ async function linkedin(ctx: Ctx): Promise<Step> {
   const post: Record<string, unknown> = {
     author,
     commentary: littleText(ctx.body),
-    visibility: 'PUBLIC',
+    visibility: ctx.options.visibility === 'CONNECTIONS' && ctx.account.meta.urn?.startsWith('urn:li:person') ? 'CONNECTIONS' : 'PUBLIC',
     distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
     lifecycleState: 'PUBLISHED',
-    isReshareDisabledByAuthor: false,
+    isReshareDisabledByAuthor: ctx.options.no_reshare === true,
   };
   if (vid) post.content = { media: { id: s.video, ...(ctx.options.title ? { title: String(ctx.options.title).slice(0, 200) } : {}) } };
   else if (s.images?.length === 1) post.content = { media: { id: s.images[0], ...(pics[0].alt ? { altText: pics[0].alt } : {}) } };
@@ -247,33 +295,69 @@ async function linkedin(ctx: Ctx): Promise<Step> {
 }
 
 // ---------------------------------------------------------------------------
-// YouTube: resumable upload (one request for the whole file; the free plan caps files at 50 MB).
+// YouTube: resumable upload (one request for the whole file; the free plan caps files at 50 MB),
+// then the custom thumbnail if there is one.
 // ---------------------------------------------------------------------------
 const noAngles = (text: string) => text.replace(/[<>]/g, '');
+
+/** YouTube tags: no < >, at most 500 characters in all (a tag with a space counts its quotes). */
+function youtubeTags(value: unknown): string[] {
+  const out: string[] = [];
+  let used = 0;
+  for (const raw of list(value)) {
+    const tag = noAngles(raw).slice(0, 100);
+    const cost = tag.length + (tag.includes(' ') ? 2 : 0) + (out.length ? 1 : 0);
+    if (!tag || used + cost > 500) continue;
+    out.push(tag);
+    used += cost;
+  }
+  return out;
+}
 
 async function youtube(ctx: Ctx): Promise<Step> {
   const vid = videos(ctx)[0];
   if (!vid) throw new PlatformError('YouTube needs a video.');
-  const title = noAngles(String(ctx.options.title || ctx.body.split('\n')[0] || 'Untitled')).trim().slice(0, 100) || 'Untitled';
-  const metadata = {
-    snippet: { title, description: noAngles(ctx.body).slice(0, 5000), categoryId: String(ctx.options.category || '22') },
-    status: { privacyStatus: ctx.options.privacy || 'public', selfDeclaredMadeForKids: ctx.options.made_for_kids === true },
-  };
-  const bytes = await bytesOf(vid);
-  const mime = vid.mime || 'video/mp4';
-  const { res } = await call('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${ctx.token}`, 'Content-Type': 'application/json; charset=UTF-8',
-      'X-Upload-Content-Length': String(bytes.byteLength), 'X-Upload-Content-Type': mime,
-    },
-    body: JSON.stringify(metadata),
-  }, 'YouTube upload');
-  const location = res.headers.get('location');
-  if (!location) throw new PlatformError('YouTube did not return an upload address.', { retry: true });
-  const { data } = await call(location, { method: 'PUT', headers: { 'Content-Type': mime }, body: bytes }, 'YouTube upload');
+  const s = ctx.state;
   const short = (vid.height || 0) > (vid.width || 0) && (vid.duration || 0) <= 180;
-  return { done: true, external_id: data.id, external_url: short ? `https://www.youtube.com/shorts/${data.id}` : `https://www.youtube.com/watch?v=${data.id}` };
+
+  if (!s.video_id) {
+    const title = noAngles(String(ctx.options.title || ctx.body.split('\n')[0] || 'Untitled')).trim().slice(0, 100) || 'Untitled';
+    const tags = youtubeTags(ctx.options.tags);
+    const metadata = {
+      snippet: { title, description: noAngles(ctx.body).slice(0, 5000), categoryId: String(ctx.options.category || '22'), ...(tags.length ? { tags } : {}) },
+      status: { privacyStatus: ctx.options.privacy || 'public', selfDeclaredMadeForKids: ctx.options.made_for_kids === true },
+    };
+    const bytes = await bytesOf(vid.url);
+    const mime = vid.mime || 'video/mp4';
+    const notify = ctx.options.notify_subscribers === false ? '&notifySubscribers=false' : '';
+    const { res } = await call(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status${notify}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${ctx.token}`, 'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Length': String(bytes.byteLength), 'X-Upload-Content-Type': mime,
+      },
+      body: JSON.stringify(metadata),
+    }, 'YouTube upload');
+    const location = res.headers.get('location');
+    if (!location) throw new PlatformError('YouTube did not return an upload address.', { retry: true });
+    const { data } = await call(location, { method: 'PUT', headers: { 'Content-Type': mime }, body: bytes }, 'YouTube upload');
+    s.video_id = data.id;
+    await ctx.save();
+  }
+
+  // Custom thumbnails need a verified channel; if YouTube refuses, the video is still live with its own frame.
+  if (vid.cover_url && !short && !s.thumb_done) {
+    try {
+      await call(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(s.video_id)}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${ctx.token}`, 'Content-Type': 'image/jpeg' }, body: await bytesOf(vid.cover_url),
+      }, 'YouTube thumbnail');
+    } catch (error) {
+      s.thumb_error = (error as Error).message.slice(0, 300);
+    }
+    s.thumb_done = true;
+    await ctx.save();
+  }
+  return { done: true, external_id: s.video_id, external_url: short ? `https://www.youtube.com/shorts/${s.video_id}` : `https://www.youtube.com/watch?v=${s.video_id}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -306,7 +390,7 @@ async function tiktok(ctx: Ctx): Promise<Step> {
     if (creator.max_video_post_duration_sec && vid.duration && vid.duration > creator.max_video_post_duration_sec) {
       throw new PlatformError(`This video is longer than TikTok allows for this account (${creator.max_video_post_duration_sec}s).`);
     }
-    const bytes = await bytesOf(vid);
+    const bytes = await bytesOf(vid.url);
     const init = await tiktokCall('/v2/post/publish/video/init/', ctx.token, {
       post_info: {
         title: ctx.body.slice(0, 2200),
@@ -314,6 +398,10 @@ async function tiktok(ctx: Ctx): Promise<Step> {
         disable_comment: ctx.options.allow_comment === false || !!creator.comment_disabled,
         disable_duet: ctx.options.allow_duet === false || !!creator.duet_disabled,
         disable_stitch: ctx.options.allow_stitch === false || !!creator.stitch_disabled,
+        ...(vid.cover_time ? { video_cover_timestamp_ms: Math.round(vid.cover_time * 1000) } : {}),
+        ...(ctx.options.brand_organic ? { brand_organic_toggle: true } : {}),
+        ...(ctx.options.brand_content ? { brand_content_toggle: true } : {}),
+        ...(ctx.options.ai_generated ? { is_aigc: true } : {}),
       },
       source_info: { source: 'FILE_UPLOAD', video_size: bytes.byteLength, chunk_size: bytes.byteLength, total_chunk_count: 1 },
     }, 'TikTok upload');

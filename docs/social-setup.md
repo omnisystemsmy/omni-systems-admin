@@ -79,7 +79,8 @@ You need:
 ## 3. Threads
 
 1. In the same Meta app, add the use case **Access the Threads API**.
-   - Permissions: `threads_basic`, `threads_content_publish`.
+   - Permissions: `threads_basic`, `threads_content_publish`, `threads_manage_replies`.
+   - `threads_manage_replies` lets a post go out as a **thread** (each extra part is a reply to the one before). If you add it after connecting, **reconnect** Threads.
 2. In that use case's **Settings**:
    - **Redirect Callback URLs**: the redirect URI.
    - Uninstall and Delete callback URLs: the privacy policy URL is fine.
@@ -87,8 +88,8 @@ You need:
 4. Add the secrets `THREADS_APP_ID` and `THREADS_APP_SECRET`. These are the **Threads** app id and secret from that use case's settings, not the main Meta app's.
 
 **What the APIs allow:**
-- 500 characters per post.
-- Up to 250 posts a day.
+- 500 characters per post (per part of a thread).
+- Up to 250 posts a day; each part of a thread counts as one.
 - Tokens last 60 days. The daily cron job renews them.
 
 ## 4. LinkedIn profile (posts as you)
@@ -174,11 +175,13 @@ The audit is free and takes from a few days to 2 weeks: submit it from the app p
 ## Everyday use
 
 **Writing a post (New post):**
-- Pick accounts.
-- Write once.
-- Optionally give an account its own text, or YouTube and TikTok options, in its tab.
-- Add media.
-- **Checks** lists anything a platform will refuse.
+- **Accounts**: one row per brand. Click the brand to pick all its accounts, or a platform icon for one. The chips above pick every account of a platform; **Save selection** keeps a set you use often.
+- **Text**: write once. A tab per account lets it have its own text. **Emoji** and **Hashtags** (saved sets) insert at the cursor; the counters show what is left per platform.
+- **Thread** (when Threads is picked): add parts; each goes out as a reply to the one before. **Split into Threads thread** cuts long text into parts of up to 500 characters; other platforms keep the full text.
+- **Media**: drag to reorder. On a video, **Set cover** picks a frame or an image. The cover is used by Instagram Reels, TikTok (the frame), YouTube (custom thumbnails need a verified channel) and LinkedIn.
+- **Platform settings**: YouTube title, tags, category, visibility; Instagram collaborators; TikTok privacy and disclosures; LinkedIn visibility; Facebook link.
+- **Labels** are private, for filtering Posts and the Calendar.
+- **Preview** shows each account as it will look in its feed. **Checks** lists anything a platform will refuse.
 
 **Sending it:**
 - **Schedule** sends it at the chosen time.

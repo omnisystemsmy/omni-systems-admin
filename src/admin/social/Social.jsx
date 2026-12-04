@@ -26,18 +26,40 @@ function TargetIcons({ post }) {
   </span>)}</span>;
 }
 
-const TABS = [['posts', '/social', 'Posts'], ['calendar', '/social/calendar', 'Calendar'], ['accounts', '/social/accounts', 'Accounts']];
-
-function SectionHead({ title, current, Link }) {
+function SectionHead({ title, Link }) {
   return <>
     <div className="adm-head">
       <div><p className="eyebrow">Social</p><h1>{title}</h1></div>
       <div className="adm-head-actions"><Link to="/social/new" className="button button-primary"><Icon name="plus" /> New post</Link></div>
     </div>
-    <nav className="soc-subnav" aria-label="Social">
-      {TABS.map(([key, to, label]) => <Link key={key} to={to} className={current === key ? 'active' : ''} aria-current={current === key ? 'page' : undefined}>{label}</Link>)}
-    </nav>
   </>;
+}
+
+// Filters shared by Posts and Calendar: platform and label (labels need migration 800).
+function useFilters(posts) {
+  const [platform, setPlatform] = useState('');
+  const [label, setLabel] = useState('');
+  const [query, setQuery] = useState('');
+  const labels = useMemo(() => [...new Set(posts.flatMap(p => p.labels || []))].sort(), [posts]);
+  const platforms = useMemo(() => Object.keys(PLATFORMS).filter(p => posts.some(post => (post.targets || []).some(t => t.platform === p))), [posts]);
+  const q = query.trim().toLowerCase();
+  const keep = post => (!platform || (post.targets || []).some(t => t.platform === platform))
+    && (!label || (post.labels || []).includes(label))
+    && (!q || `${post.body} ${(post.labels || []).join(' ')}`.toLowerCase().includes(q));
+  const bar = ({ search } = {}) => <div className="soc-filters">
+    {search && <label className="soc-picker-search"><Icon name="search" /><input type="search" placeholder="Search posts" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search posts" /></label>}
+    {platforms.length > 1 && <select value={platform} onChange={event => setPlatform(event.target.value)} aria-label="Platform">
+      <option value="">All platforms</option>{platforms.map(p => <option key={p} value={p}>{PLATFORMS[p].label}</option>)}
+    </select>}
+    {labels.length > 0 && <select value={label} onChange={event => setLabel(event.target.value)} aria-label="Label">
+      <option value="">All labels</option>{labels.map(l => <option key={l} value={l}>{l}</option>)}
+    </select>}
+  </div>;
+  return { keep, bar };
+}
+
+function Labels({ post }) {
+  return post.labels?.length ? <span className="soc-labels">{post.labels.map(l => <span key={l} className="soc-label">{l}</span>)}</span> : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -54,11 +76,12 @@ function Posts({ social, Link }) {
   const [filter, setFilter] = useState(() => new URLSearchParams(window.location.search).get('show') || 'upcoming');
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState('');
+  const filters = useFilters(social.posts);
   const rows = useMemo(() => {
-    const list = social.posts.map(post => ({ post, state: postState(post) })).filter(row => inFilter(filter, row.state));
+    const list = social.posts.filter(filters.keep).map(post => ({ post, state: postState(post) })).filter(row => inFilter(filter, row.state));
     // Upcoming: soonest first. Everything else: newest first.
     return filter === 'upcoming' ? list.sort((a, b) => new Date(a.post.scheduled_at) - new Date(b.post.scheduled_at)) : list;
-  }, [social.posts, filter]);
+  }, [social.posts, filter, filters.keep]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([key]) => [key, social.posts.filter(post => inFilter(key, postState(post))).length])), [social.posts]);
 
   async function act(kind, post) {
@@ -86,11 +109,12 @@ function Posts({ social, Link }) {
   }
 
   return <>
-    <SectionHead title="Posts" current="posts" Link={Link} />
+    <SectionHead title="Posts" Link={Link} />
     <div className="adm-toolbar">
       <div className="adm-seg soc-filter" role="radiogroup" aria-label="Show">
         {FILTERS.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label} <small>{counts[key]}</small></button>)}
       </div>
+      {filters.bar({ search: true })}
     </div>
     {rows.length ? <div className="adm-list soc-list">
       {rows.map(({ post, state }) => {
@@ -98,14 +122,16 @@ function Posts({ social, Link }) {
         const canPostNow = (state === 'draft' || state === 'scheduled') && (post.targets || []).length > 0;
         return <div className="soc-row" key={post.id}>
           <Link to={`/social/${post.id}`} className="adm-thumb soc-thumb" tabIndex={-1} aria-hidden="true">
-            {first ? (first.type === 'video' ? <video src={`${first.url}#t=0.5`} muted preload="metadata" /> : <img src={first.url} alt="" loading="lazy" />) : <Icon name="message" />}
+            {first ? (first.type === 'video' && !first.cover_url ? <video src={`${first.url}#t=0.5`} muted preload="metadata" /> : <img src={first.cover_url || first.url} alt="" loading="lazy" />) : <Icon name="message" />}
             {post.media?.length > 1 && <span>{post.media.length}</span>}
           </Link>
           <div className="adm-row-title">
             <Link to={`/social/${post.id}`}>{excerpt(post.body) || <em className="soc-muted">No text</em>}</Link>
             <small>{state === 'draft' ? `Draft${post.scheduled_at ? ` · for ${fmtWhen(post.scheduled_at)}` : ''}`
               : state === 'published' || state === 'partial' || state === 'failed' ? fmtWhen(post.scheduled_at)
-              : state === 'publishing' ? 'Posting now…' : `Goes out ${fmtWhen(post.scheduled_at)}`}</small>
+              : state === 'publishing' ? 'Posting now…' : `Goes out ${fmtWhen(post.scheduled_at)}`}
+              {(post.targets || []).some(t => t.options?.thread?.length) && <> · thread</>}</small>
+            <Labels post={post} />
           </div>
           <TargetIcons post={post} />
           <StatePill state={state} />
@@ -136,17 +162,18 @@ function Calendar({ social, Link, navigate }) {
   const [dragId, setDragId] = useState(null);
   const [overDay, setOverDay] = useState(null);
   const today = dayKey(new Date());
+  const filters = useFilters(social.posts);
 
   const byDay = useMemo(() => {
     const map = {};
     for (const post of social.posts) {
-      if (!post.scheduled_at) continue;
+      if (!post.scheduled_at || !filters.keep(post)) continue;
       const key = dayKey(new Date(post.scheduled_at));
       (map[key] ||= []).push({ post, state: postState(post) });
     }
     Object.values(map).forEach(list => list.sort((a, b) => new Date(a.post.scheduled_at) - new Date(b.post.scheduled_at)));
     return map;
-  }, [social.posts]);
+  }, [social.posts, filters.keep]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = new Date(month);
   start.setDate(1 - ((month.getDay() + 6) % 7));
@@ -172,7 +199,8 @@ function Calendar({ social, Link, navigate }) {
   const chip = ({ post, state }) => <Link key={post.id} to={`/social/${post.id}`} className={`soc-cal-chip is-${state}`} draggable={isEditable(post)}
     onDragStart={event => { setDragId(post.id); event.dataTransfer.setData('text/plain', post.id); event.dataTransfer.effectAllowed = 'move'; }}
     onDragEnd={() => { setDragId(null); setOverDay(null); }}
-    title={`${fmtWhen(post.scheduled_at)} · ${STATE_LABEL[state]}`}>
+    title={`${fmtWhen(post.scheduled_at)} · ${STATE_LABEL[state]}${post.labels?.length ? ` · ${post.labels.join(', ')}` : ''}`}>
+    {post.media?.[0] && <span className="soc-cal-thumb">{post.media[0].type === 'video' ? (post.media[0].cover_url ? <img src={post.media[0].cover_url} alt="" loading="lazy" /> : <video src={`${post.media[0].url}#t=0.5`} muted preload="metadata" />) : <img src={post.media[0].url} alt="" loading="lazy" />}</span>}
     <b>{fmtTime(post.scheduled_at)}</b>
     <span className="soc-cal-icons">{[...new Set((post.targets || []).map(t => t.platform))].map(p => <PlatformIcon key={p} platform={p} />)}</span>
     <span className="soc-cal-text">{excerpt(post.body, 40) || 'No text'}</span>
@@ -180,15 +208,17 @@ function Calendar({ social, Link, navigate }) {
   </Link>;
 
   return <>
-    <SectionHead title="Calendar" current="calendar" Link={Link} />
+    <SectionHead title="Calendar" Link={Link} />
     <div className="soc-cal-bar">
       <div className="soc-cal-nav">
         <button type="button" className="adm-icon-btn" onClick={() => shift(-1)} aria-label="Previous month"><span aria-hidden="true">‹</span></button>
         <h2>{label}</h2>
         <button type="button" className="adm-icon-btn" onClick={() => shift(1)} aria-label="Next month"><span aria-hidden="true">›</span></button>
       </div>
+      {filters.bar()}
       <button type="button" className="button button-secondary" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button>
     </div>
+    <div className="soc-cal-legend" aria-hidden="true">{['draft', 'scheduled', 'published', 'failed'].map(k => <span key={k} className={`is-${k}`}><i />{STATE_LABEL[k]}</span>)}</div>
     <p className="soc-muted soc-cal-hint">Drag a post to another day to move it (the time stays). To change the time, open the post.</p>
 
     <div className="soc-cal" role="grid" aria-label={label}>
@@ -274,7 +304,7 @@ function Accounts({ social, Link }) {
   }
 
   return <>
-    <SectionHead title="Accounts" current="accounts" Link={Link} />
+    <SectionHead title="Accounts" Link={Link} />
     {banner && <div className={`adm-banner soc-banner is-${banner.kind}`} role={banner.kind === 'error' ? 'alert' : 'status'}>
       <span>{banner.text}</span><button type="button" className="adm-icon-btn" onClick={() => setBanner(null)} aria-label="Dismiss"><Icon name="close" /></button>
     </div>}

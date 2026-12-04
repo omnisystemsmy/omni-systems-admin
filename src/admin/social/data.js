@@ -65,11 +65,24 @@ export async function publishNow(postId) {
   if (error) throw new Error(await functionError(error));
 }
 
+/** What survives a retry: anything already live on the platform, so a retry never posts it twice. */
+function keepPublished(state = {}) {
+  const keep = {};
+  if (state.published_id) Object.assign(keep, { container: state.container, children: state.children, published_id: state.published_id });
+  if (state.video_id) Object.assign(keep, { video_id: state.video_id, thumb_done: state.thumb_done });
+  const parts = [];
+  for (const part of state.parts || []) { if (!part?.published_id) break; parts.push(part); }
+  if (parts.length) keep.parts = parts;
+  return keep;
+}
+
 export async function retryFailed(post) {
-  const failed = (post.targets || []).filter(t => t.status === 'failed').map(t => t.id);
+  const failed = (post.targets || []).filter(t => t.status === 'failed');
   if (!failed.length) return;
-  const reset = await supabase.from('social_post_targets').update({ status: 'pending', error: null, attempts: 0, state: {}, next_attempt_at: null, locked_until: null }).in('id', failed);
-  if (reset.error) throw reset.error;
+  for (const t of failed) {
+    const reset = await supabase.from('social_post_targets').update({ status: 'pending', error: null, attempts: 0, state: keepPublished(t.state), next_attempt_at: null, locked_until: null }).eq('id', t.id);
+    if (reset.error) throw reset.error;
+  }
   const when = post.scheduled_at && new Date(post.scheduled_at) > Date.now() ? post.scheduled_at : new Date().toISOString();
   const up = await supabase.from('social_posts').update({ status: 'scheduled', scheduled_at: when }).eq('id', post.id);
   if (up.error) throw up.error;
@@ -82,10 +95,10 @@ export async function retryFailed(post) {
 export const MEDIA_LIMIT = 50 * 1024 * 1024;
 const VIDEO_TYPES = ['video/mp4', 'video/quicktime'];
 
-async function toJpeg(file) {
+async function toJpeg(file, max = 2160) {
   let bitmap;
-  try { bitmap = await createImageBitmap(file); } catch { throw new Error(`${file.name}: this browser cannot read that image. Use JPG, PNG or WebP.`); }
-  const scale = Math.min(1, 2160 / Math.max(bitmap.width, bitmap.height));
+  try { bitmap = await createImageBitmap(file); } catch { throw new Error(`${file.name || 'Image'}: this browser cannot read that image. Use JPG, PNG or WebP.`); }
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const width = Math.round(bitmap.width * scale);
   const height = Math.round(bitmap.height * scale);
   const canvas = document.createElement('canvas');
@@ -109,6 +122,41 @@ function videoInfo(file) {
     video.onerror = () => done({});
     video.src = url;
   });
+}
+
+/** A frame of a (public, CORS-enabled) video as a JPEG blob: the cover. */
+export function captureFrame(url, time) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.preload = 'auto';
+    video.playsInline = true;
+    const fail = () => reject(new Error('Could not read a frame from this video.'));
+    video.onerror = fail;
+    video.onloadedmetadata = () => { video.currentTime = Math.min(Math.max(0, time), Math.max(0, video.duration - 0.05)); };
+    video.onseeked = () => {
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      try {
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(blob => (blob ? resolve(blob) : fail()), 'image/jpeg', 0.88);
+      } catch { fail(); }
+    };
+    video.src = url;
+  });
+}
+
+/** Upload a cover JPEG (a captured frame or a picked image); returns its public URL. */
+export async function uploadCover(blobOrFile) {
+  let blob = blobOrFile;
+  if (blobOrFile.type !== 'image/jpeg' || blobOrFile.size > 2 * 1048576) blob = (await toJpeg(blobOrFile, 1280)).blob;
+  const path = `covers/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const { error } = await supabase.storage.from('social').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+  if (error) throw error;
+  return supabase.storage.from('social').getPublicUrl(path).data.publicUrl;
 }
 
 export async function uploadMedia(file) {

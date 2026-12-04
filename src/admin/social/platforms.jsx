@@ -70,11 +70,21 @@ export function checkTarget(platform, text, media, options = {}) {
         if (m.duration && m.duration > 900) errors.push('Instagram Reels can be at most 15 minutes.');
       });
       if (vids.length === 1 && media.length === 1) notes.push('A single video posts as a Reel.');
+      if ((options.collaborators || []).length > 3) errors.push('Instagram allows up to 3 collaborators.');
       break;
-    case 'threads':
+    case 'threads': {
       if (!text.trim() && !media.length) errors.push('Add text or media.');
       vids.forEach(m => { if (m.duration && m.duration > 300) errors.push('Threads videos can be at most 5 minutes.'); });
+      const parts = options.thread || [];
+      parts.forEach((part, i) => {
+        const n = [...(part.text || '')].length;
+        if (n > p.limit) errors.push(`Thread part ${i + 2} is ${n - p.limit} characters over 500.`);
+        if (!part.text?.trim() && !part.media?.length) notes.push(`Thread part ${i + 2} is empty and will be skipped.`);
+        if ((part.media || []).length > p.maxMedia) errors.push(`Thread part ${i + 2}: at most ${p.maxMedia} files.`);
+      });
+      if (parts.length) notes.push(`Posts as a thread of ${parts.length + 1}.`);
       break;
+    }
     case 'linkedin':
     case 'linkedin_org':
       if (!text.trim() && !media.length) errors.push('Add text or media.');
@@ -86,6 +96,9 @@ export function checkTarget(platform, text, media, options = {}) {
       if (!title) errors.push('Add a YouTube title.');
       if ([...title].length > 100) errors.push('YouTube titles can be at most 100 characters.');
       if (/[<>]/.test(`${title}${text}`)) notes.push('YouTube does not allow < or >; they will be removed.');
+      const tagChars = (options.tags || []).reduce((sum, t) => sum + t.length + (t.includes(' ') ? 2 : 0) + 1, 0);
+      if (tagChars > 501) errors.push('YouTube tags can be at most 500 characters in all.');
+      if (vids[0]?.cover_url && vids[0].height > vids[0].width) notes.push('Shorts use a frame YouTube picks; the cover applies to regular videos.');
       break;
     }
     case 'tiktok':
@@ -105,3 +118,31 @@ export const TIKTOK_PRIVACY = [
   ['PUBLIC_TO_EVERYONE', 'Everyone'],
 ];
 export const YOUTUBE_PRIVACY = [['public', 'Public'], ['unlisted', 'Unlisted'], ['private', 'Private']];
+
+export const YOUTUBE_CATEGORIES = [
+  ['22', 'People & Blogs'], ['27', 'Education'], ['28', 'Science & Technology'], ['24', 'Entertainment'],
+  ['26', 'Howto & Style'], ['25', 'News & Politics'], ['10', 'Music'], ['20', 'Gaming'], ['17', 'Sports'],
+  ['19', 'Travel & Events'], ['2', 'Autos & Vehicles'], ['15', 'Pets & Animals'], ['23', 'Comedy'], ['1', 'Film & Animation'], ['29', 'Nonprofits & Activism'],
+];
+
+/**
+ * Brand an account belongs to, so one brand's Facebook, Instagram, Threads… sit together.
+ * "Kentra | Facebook" and "kentra" both give "kentra"; handles lose their @.
+ */
+export const brandKey = account => (account.name || account.handle || '').split('|')[0].toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+export function groupByBrand(accounts) {
+  const groups = new Map();
+  for (const account of accounts) {
+    const key = brandKey(account) || account.id;
+    if (!groups.has(key)) groups.set(key, { key, name: (account.name || account.handle || '').split('|')[0].replace(/^@/, '').trim(), accounts: [] });
+    groups.get(key).accounts.push(account);
+  }
+  // A Facebook/LinkedIn name reads better than an Instagram handle.
+  for (const group of groups.values()) {
+    const named = group.accounts.find(a => ['facebook', 'linkedin', 'linkedin_org', 'youtube'].includes(a.platform));
+    if (named) group.name = named.name.split('|')[0].trim();
+    group.accounts.sort((a, b) => PLATFORM_ORDER.indexOf(a.platform) - PLATFORM_ORDER.indexOf(b.platform));
+  }
+  return [...groups.values()].sort((a, b) => b.accounts.length - a.accounts.length || a.name.localeCompare(b.name));
+}
