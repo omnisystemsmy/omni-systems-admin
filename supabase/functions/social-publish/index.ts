@@ -1,7 +1,7 @@
 // Publishes due posts. Called by pg_cron every minute (header x-cron-secret) and by the admin
 // for "Post now" / "Retry" (admin JWT, body { post_id }). Body { task: 'refresh' } refreshes tokens.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { PUBLISHERS, type Ctx } from '../_shared/publishers.ts';
+import { PUBLISHERS, REMOVERS, type Ctx } from '../_shared/publishers.ts';
 import { type Token, refresh } from '../_shared/providers.ts';
 import { PlatformError, cors, env, json, requireAdmin, serviceClient } from '../_shared/util.ts';
 
@@ -139,6 +139,37 @@ async function refreshAll(db: SupabaseClient) {
 }
 
 // ---------------------------------------------------------------------------
+// Delete a post's live copies where the platform allows it. The admin deletes the row afterwards.
+async function removeLive(db: SupabaseClient, postId: string) {
+  const { data: targets } = await db.from('social_post_targets')
+    .select('id, platform, external_id, external_url, state, account:social_accounts(id, platform, social_tokens(*))')
+    .eq('post_id', postId).eq('status', 'published');
+  const removed: string[] = [];
+  const failed: { id: string; platform: string; error: string }[] = [];
+  const manual: { id: string; platform: string; url: string | null }[] = [];
+  for (const target of targets || []) {
+    const remove = REMOVERS[target.platform];
+    const account = one<any>(target.account);
+    let token: Token | null = one<any>(account?.social_tokens);
+    if (!remove || !target.external_id) { manual.push({ id: target.id, platform: target.platform, url: target.external_url }); continue; }
+    if (!token) { failed.push({ id: target.id, platform: target.platform, error: 'The account is not connected any more.' }); continue; }
+    try {
+      if (REFRESHABLE.includes(target.platform) && token.expires_at && new Date(token.expires_at).getTime() < Date.now() + 5 * 60 * 1000) {
+        const fresh = await refresh(target.platform, token);
+        if (fresh) { token = fresh; await saveToken(db, account.id, fresh); }
+      }
+      await remove({ token: token.access_token, external_id: target.external_id, state: target.state || {} });
+      removed.push(target.id);
+    } catch (error) {
+      let message = (error as Error).message;
+      if (target.platform === 'threads' && /permission|scope|OAuth/i.test(message)) message += ' Add threads_delete to the Threads use case in Meta, then reconnect Threads.';
+      failed.push({ id: target.id, platform: target.platform, error: message.slice(0, 500) });
+    }
+  }
+  return { removed, failed, manual };
+}
+
+// ---------------------------------------------------------------------------
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) });
   if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405);
@@ -148,6 +179,10 @@ Deno.serve(async req => {
 
   const body = await req.json().catch(() => ({}));
   if (body.task === 'refresh') return json(req, { refreshed: await refreshAll(db) });
+  if (body.task === 'delete') {
+    if (fromCron || typeof body.post_id !== 'string') return json(req, { error: 'Not allowed.' }, 400);
+    return json(req, await removeLive(db, body.post_id));
+  }
 
   const onlyPost = !fromCron && typeof body.post_id === 'string' ? body.post_id : null;
   // Stop taking new work well inside the free plan's 150 s limit (one upload can take a while).

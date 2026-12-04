@@ -3,12 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Icon } from '../../ui/shared';
-import { ConfirmDialog, Field, Segmented, Switch, TagInput, friendlyError, toast } from '../controls';
+import { Field, Segmented, Switch, TagInput, friendlyError, toast } from '../controls';
 import { PLATFORMS, PLATFORM_ORDER, PlatformIcon, TIKTOK_PRIVACY, YOUTUBE_CATEGORIES, YOUTUBE_PRIVACY, checkTarget } from './platforms';
 import { STATE_LABEL, captureFrame, isEditable, postState, publishNow, retryFailed, uploadCover, uploadMedia } from './data';
 import AccountPicker, { AccountAvatar } from './AccountPicker';
 import Preview from './Previews';
 import WhenPicker from './WhenPicker';
+import DeleteDialog from './DeleteDialog';
 
 export { AccountAvatar as Avatar };
 
@@ -374,13 +375,9 @@ export default function Composer({ id, accounts, posts, reload, Link, navigate }
   }
   saveRef.current = mode => { if (!busy && editable) save(mode); };
 
-  async function remove() {
-    setBusy('delete');
-    const { error } = await supabase.from('social_posts').delete().eq('id', post.id);
-    setBusy('');
-    if (error) { toast(friendlyError(error), 'error'); return; }
+  async function afterDelete() {
+    setConfirmDelete(false);
     dirty.current = false;
-    toast('Post deleted.');
     await reload();
     navigate('/social');
   }
@@ -396,9 +393,11 @@ export default function Composer({ id, accounts, posts, reload, Link, navigate }
             setBusy('retry');
             try { await retryFailed(post); toast('Trying again…'); publishNow(post.id).then(reload, e => toast(e.message, 'error')); await reload(); } catch (e) { toast(friendlyError(e), 'error'); } finally { setBusy(''); }
           }}><Icon name="activity" /> Retry failed</button>}
+          {state !== 'publishing' && <button type="button" className="adm-delete-link" onClick={() => setConfirmDelete(true)}><Icon name="trash" /> Delete</button>}
           <Link to={`/social/new?copy=${post.id}`} className="button button-primary"><Icon name="copy" /> Duplicate</Link>
         </div>
       </div>
+      {confirmDelete && <DeleteDialog post={post} onClose={() => setConfirmDelete(false)} onDeleted={afterDelete} />}
       <div className="adm-form-grid">
         <div className="adm-card">
           <h2>{STATE_LABEL[state]}{post.scheduled_at ? ` · ${fmtWhen(post.scheduled_at)}` : ''}</h2>
@@ -622,7 +621,7 @@ export default function Composer({ id, accounts, posts, reload, Link, navigate }
 
     {coverIndex >= 0 && media[coverIndex] && <CoverEditor item={media[coverIndex]} onClose={() => setCoverIndex(-1)}
       onSave={patch => { patchMedia(coverIndex, patch); setCoverIndex(-1); toast(patch.cover_url ? 'Cover set.' : 'Cover removed.'); }} />}
-    {confirmDelete && <ConfirmDialog title="Delete this post?" text="It is removed from the schedule. Anything already posted stays on the platforms." busy={busy === 'delete'} onCancel={() => setConfirmDelete(false)} onConfirm={remove} />}
+    {confirmDelete && <DeleteDialog post={post} onClose={() => setConfirmDelete(false)} onDeleted={afterDelete} />}
   </div>;
 }
 

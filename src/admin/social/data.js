@@ -65,6 +65,26 @@ export async function publishNow(postId) {
   if (error) throw new Error(await functionError(error));
 }
 
+/** Platforms whose posts the app can delete (the rest must be deleted in the platform's own app). */
+export const REMOVABLE = ['facebook', 'threads', 'linkedin', 'linkedin_org'];
+
+/**
+ * Delete a post. With fromPlatforms, first remove its live copies where the platform allows it;
+ * if any of those fail, the post stays so it can be tried again. Returns the function's report.
+ */
+export async function deletePost(post, fromPlatforms) {
+  let report = { removed: [], failed: [], manual: [] };
+  if (fromPlatforms && (post.targets || []).some(t => t.status === 'published')) {
+    const { data, error } = await supabase.functions.invoke('social-publish', { body: { task: 'delete', post_id: post.id } });
+    if (error) throw new Error(await functionError(error));
+    report = data;
+    if (report.failed?.length) return report;
+  }
+  const { error } = await supabase.from('social_posts').delete().eq('id', post.id);
+  if (error) throw error;
+  return report;
+}
+
 /** What survives a retry: anything already live on the platform, so a retry never posts it twice. */
 function keepPublished(state = {}) {
   const keep = {};

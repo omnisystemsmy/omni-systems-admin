@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { Icon } from '../../ui/shared';
 import { ConfirmDialog, friendlyError, toast } from '../controls';
 import Composer, { Avatar } from './Composer';
+import DeleteDialog from './DeleteDialog';
 import { PLATFORMS, PROVIDERS, PlatformIcon } from './platforms';
 import { STATE_LABEL, functionError, isEditable, postState, publishNow, retryFailed, useSocial } from './data';
 import './social.css';
@@ -94,12 +95,6 @@ function Posts({ social, Link }) {
         publishNow(post.id).then(social.reload, e => toast(e.message, 'error'));
         toast('Posting now…');
       }
-      if (kind === 'delete') {
-        const { error } = await supabase.from('social_posts').delete().eq('id', post.id);
-        if (error) throw error;
-        toast('Post deleted.');
-        setConfirm(null);
-      }
       await social.reload();
     } catch (error) {
       toast(friendlyError(error), 'error');
@@ -139,7 +134,7 @@ function Posts({ social, Link }) {
             {canPostNow && <button type="button" className="adm-icon-btn" title="Post now" disabled={!!busy} onClick={() => act('now', post)}><Icon name="arrow" /><span className="sr-only">Post now</span></button>}
             {(state === 'failed' || state === 'partial') && <button type="button" className="adm-icon-btn" title="Retry failed" disabled={!!busy} onClick={() => act('retry', post)}><Icon name="activity" /><span className="sr-only">Retry failed</span></button>}
             <Link to={`/social/new?copy=${post.id}`} className="adm-icon-btn" title="Duplicate"><Icon name="copy" /><span className="sr-only">Duplicate</span></Link>
-            {isEditable(post) && <button type="button" className="adm-icon-btn" title="Delete" onClick={() => setConfirm(post)}><Icon name="trash" /><span className="sr-only">Delete</span></button>}
+            {state !== 'publishing' && <button type="button" className="adm-icon-btn" title="Delete" onClick={() => setConfirm(post)}><Icon name="trash" /><span className="sr-only">Delete</span></button>}
           </div>
         </div>;
       })}
@@ -148,7 +143,7 @@ function Posts({ social, Link }) {
       <p>{social.accounts.length ? 'Write a post once and send it to every account you pick.' : 'Connect your accounts first, then write your first post.'}</p>
       <Link to={social.accounts.length ? '/social/new' : '/social/accounts'} className="button button-primary"><Icon name="plus" /> {social.accounts.length ? 'New post' : 'Connect accounts'}</Link>
     </div>}
-    {confirm && <ConfirmDialog title="Delete this post?" text="It is removed from the schedule. Nothing already posted is touched." busy={busy === `delete-${confirm.id}`} onCancel={() => setConfirm(null)} onConfirm={() => act('delete', confirm)} />}
+    {confirm && <DeleteDialog post={confirm} onClose={() => setConfirm(null)} onDeleted={() => { setConfirm(null); social.reload(); }} />}
   </>;
 }
 

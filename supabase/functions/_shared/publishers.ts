@@ -425,3 +425,32 @@ async function tiktok(ctx: Ctx): Promise<Step> {
 export const PUBLISHERS: Record<string, (ctx: Ctx) => Promise<Step>> = {
   facebook, instagram, threads, linkedin, linkedin_org: linkedin, youtube, tiktok,
 };
+
+// ---------------------------------------------------------------------------
+// Deleting a live post. Only Facebook Pages, Threads and LinkedIn let apps delete posts;
+// Instagram and TikTok have no delete API, and YouTube's would need a wider sign-in than upload.
+// Something already gone (404 / "does not exist") counts as deleted.
+// ---------------------------------------------------------------------------
+export type RemoveCtx = { token: string; external_id: string; state: Record<string, any> };
+
+async function gone(run: () => Promise<unknown>) {
+  try { await run(); } catch (error) {
+    if (/\(404\)|does not exist|not found|Unsupported delete request|cannot be loaded/i.test((error as Error).message)) return;
+    throw error;
+  }
+}
+
+export const REMOVERS: Record<string, (ctx: RemoveCtx) => Promise<void>> = {
+  facebook: ({ token, external_id }) => gone(() => call(`${GRAPH}/${external_id}?${new URLSearchParams({ access_token: token })}`, { method: 'DELETE' }, 'Facebook delete')),
+  threads: async ({ token, external_id, state }) => {
+    // Replies first (newest first), then the first post.
+    const ids = [...(state.parts || []).map((p: any) => p?.published_id).filter(Boolean).reverse(), external_id];
+    for (const id of ids) {
+      await gone(() => call(`${THREADS}/${id}?${new URLSearchParams({ access_token: token })}`, { method: 'DELETE' }, 'Threads delete'));
+    }
+  },
+  linkedin: ({ token, external_id }) => gone(() => call(`https://api.linkedin.com/rest/posts/${encodeURIComponent(external_id)}`, {
+    method: 'DELETE', headers: { ...linkedinHeaders(token) },
+  }, 'LinkedIn delete')),
+};
+REMOVERS.linkedin_org = REMOVERS.linkedin;

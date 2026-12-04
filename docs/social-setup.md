@@ -79,8 +79,8 @@ You need:
 ## 3. Threads
 
 1. In the same Meta app, add the use case **Access the Threads API**.
-   - Permissions: `threads_basic`, `threads_content_publish`, `threads_manage_replies`.
-   - `threads_manage_replies` lets a post go out as a **thread** (each extra part is a reply to the one before). If you add it after connecting, **reconnect** Threads.
+   - Permissions: `threads_basic`, `threads_content_publish`, `threads_manage_replies`, `threads_delete`.
+   - `threads_manage_replies` lets a post go out as a **thread** (each extra part is a reply to the one before). `threads_delete` lets the admin delete a live post. If you add either after connecting, **reconnect** Threads.
 2. In that use case's **Settings**:
    - **Redirect Callback URLs**: the redirect URI.
    - Uninstall and Delete callback URLs: the privacy policy URL is fine.
@@ -226,3 +226,11 @@ Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the function
 - **The redirect URI is refused by a platform**: the URI must match exactly, `https://admin.yusufaiman.me/oauth/callback`, with no trailing slash.
 - **Nothing goes out at the scheduled time**: check that both cron secrets exist and match. Then check Dashboard → Edge Functions → `social-publish` → Logs, and Integrations → Cron → job runs.
 - **The free plan pauses a project after a week without activity.** While paused, nothing is posted. Visits to the hub and portfolio use the API, which keeps the project active.
+
+## Deleting a post
+
+**Delete** (Posts row, or the post's page) removes it from the admin. For a post that already went out, tick **Also delete it from …** to remove the live copies too:
+- Facebook Pages, Threads (every part of a thread) and LinkedIn: deleted by the admin.
+- Instagram, TikTok and YouTube: their APIs do not let this app delete posts. The dialog links to each one; delete it in the app.
+
+If a platform refuses, the post stays in the admin with the reason, so you can try again.
