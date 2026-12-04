@@ -59,18 +59,28 @@ Admin emails stay out of migrations, because migrations are committed.
 
 **Top bar**: row 1 holds the brand, links to both live sites, the theme toggle and the account menu (email, Sign out). Row 2 lists every section, grouped under Hub and Portfolio, with Dashboard first; the active section is underlined. On a phone, row 2 scrolls sideways.
 
-**Dashboard** shows:
-- **Hub activity** from `hub_events`, over 7, 30 or 90 days:
-  - downloads per day, with a table view;
-  - buy clicks, app opens and WhatsApp enquiries;
-  - each compared with the previous period;
-  - the most downloaded items.
-- **Content**: totals per section, with a published/draft bar.
-- **Needs attention**: incomplete project pages, free resources with no file, published items without a cover, and drafts. Each links to its list.
-- **Recent edits** across every table.
-- **Latest visitor actions.**
+**Dashboard** shows real data only: `dashboard_stats(days)` over `site_events`, plus the content tables.
+- **Period:** 7, 30 or 90 days, compared with the period before.
+- **KPI cards:**
+  - visitors (one per browser-tab visit);
+  - page views;
+  - downloads (hub files plus the resume);
+  - enquiries (WhatsApp plus the contact form);
+  - clicks out (buy, open app, outbound links).
+- **Traffic:** page views per day, portfolio vs hub, with a table view.
+- **Where visitors come from:** sources and devices.
+- **Top pages** and **Top actions**.
+- **Latest activity:** a table across both sites.
+- **Needs attention.**
+- **Content:** a table per section.
+- **Recent edits.**
 
-Before the `hub_events` migration is pushed, the activity section shows a note instead.
+**How events are recorded:**
+- **Hub:** `src/lib/track.js` writes to `site_events` with the publishable key.
+- **Portfolio:** `components/analytics/Tracker.tsx` sends to its own `/api/track`, which writes to Supabase on the server.
+- **What is filtered:** only `*.yusufaiman.me` is recorded, and bots are skipped.
+- **Privacy:** no IP, user agent or personal data is stored.
+- **Excluding your own visits:** open a site with `?notrack=1` once per device and browser; `?notrack=0` turns tracking back on.
 
 ## Editor
 
@@ -141,9 +151,10 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000200_resumes.sql` | `resumes` (the Resume builder), same conventions and RLS |
 | `20261205000300_skill_logos.sql` | `skills.logo_url`: optional uploaded logo (shown instead of the built-in brand icon) |
 | `20261205000400_project_details.sql` | `projects.details` (jsonb): everything on a project's page beyond the card |
-| `20261205000500_hub_events.sql` | `hub_events`: downloads, buy clicks, app opens and enquiries recorded by the hub (`src/lib/track.js`). Anyone can insert (only those columns; no personal data); only admins can read or delete. Pushed 2026-12-04. |
+| `20261205000500_hub_events.sql` | `hub_events`: downloads, buy clicks, app opens and enquiries recorded by the hub (`src/lib/track.js`). Anyone can insert (only those columns; no personal data); only admins can read or delete. Pushed 2026-12-04; renamed by the next migration. |
+| `20261205000600_site_events.sql` | `hub_events` → `site_events` for both sites: adds `site`, `session_id`, `referrer` and `device`, plus page views and portfolio events. Also adds `dashboard_stats(days)`, which does every dashboard count in the database (security invoker, so RLS applies: admins only). |
 
-All eleven are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
+All twelve are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
 - `supabase/seed-experiences-achievements.sql`: `node --experimental-strip-types scripts/generate-work-seed.mjs`
 - `supabase/seed-about.sql`: `node --experimental-strip-types scripts/generate-about-seed.mjs`

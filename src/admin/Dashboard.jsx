@@ -1,6 +1,7 @@
-// Dashboard: everything at a glance. Visitor activity on the hub (from hub_events), how much content each section
-// has and how much of it is live, what needs attention, and the latest edits and visitor actions.
-// Charts are single-series, drawn in the text ink, so they stay correct in both themes.
+// Dashboard: real visitor analytics for both sites plus the state of the content.
+// Numbers come from Supabase: dashboard_stats(days) counts site_events (recorded by the hub's src/lib/track.js and the
+// portfolio's /api/track) in the database; content counts come from the content tables. Nothing here is sample data.
+// Charts use the text inks only (portfolio = ink, hub = grey), so they stay correct in light and dark mode.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from '../ui/shared';
@@ -8,37 +9,33 @@ import { ENTITIES, GROUPS, projectPageGaps } from './entities';
 import { SITES } from '../lib/sites';
 import { friendlyError } from './controls';
 
-const DAY = 864e5;
 const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
-const EVENTS = {
-  download: { label: 'Downloads', verb: 'Downloaded' },
-  buy_click: { label: 'Buy clicks', verb: 'Clicked buy on' },
-  app_open: { label: 'App opens', verb: 'Opened' },
-  enquiry_click: { label: 'Enquiries', verb: 'Asked about' },
+const EVENT_LABEL = {
+  page_view: 'Viewed', download: 'Downloaded', buy_click: 'Clicked buy', app_open: 'Opened app', enquiry_click: 'WhatsApp enquiry',
+  resume_download: 'Downloaded resume', contact_submit: 'Sent contact form', outbound_click: 'Opened link',
 };
-const TYPE_LABEL = { resource: 'Resource', course: 'Course', app: 'App', service: 'Service' };
+const EVENT_ICON = {
+  page_view: 'eye', download: 'download', buy_click: 'tag', app_open: 'external', enquiry_click: 'message',
+  resume_download: 'file', contact_submit: 'mail', outbound_click: 'link',
+};
+const SITE_LABEL = { hub: 'Hub', portfolio: 'Portfolio' };
 
 const nf = new Intl.NumberFormat('en-MY');
 const compact = n => (n >= 10000 ? new Intl.NumberFormat('en-MY', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : nf.format(n));
-const dayKey = time => new Date(time).toLocaleDateString('en-CA');
-const shortDate = time => new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short' }).format(time);
-const longDate = time => new Intl.DateTimeFormat('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(time);
-const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const shortDate = value => new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short' }).format(new Date(value));
+const longDate = value => new Intl.DateTimeFormat('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value));
+const timeOf = value => new Intl.DateTimeFormat('en-MY', { hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 const plural = (n, word, many = `${word}s`) => `${nf.format(n)} ${n === 1 ? word : many}`;
+const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
 function ago(value) {
   const seconds = Math.max(0, (Date.now() - new Date(value).getTime()) / 1000);
   if (seconds < 60) return 'just now';
-  const units = [[60, 'min'], [24, 'h'], [7, 'd'], [4.35, 'w'], [12, 'mo']];
   let n = seconds / 60;
-  for (const [size, unit] of units) { if (n < size) return `${Math.floor(n)}${unit === 'min' ? ' min' : unit} ago`; n /= size; }
+  for (const [size, unit] of [[60, ' min'], [24, 'h'], [7, 'd'], [4.35, 'w'], [12, 'mo']]) { if (n < size) return `${Math.floor(n)}${unit} ago`; n /= size; }
   return `${Math.floor(n)}y ago`;
 }
-
-function greeting() {
-  const hour = new Date().getHours();
-  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-}
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 
 // ---------------------------------------------------------------------------
 // Data
@@ -51,38 +48,72 @@ async function loadContent() {
   return Object.fromEntries(keys.map((key, i) => [key, results[i].data || []]));
 }
 
-// 180 days covers the longest range plus the period before it (for the change figures). PostgREST pages at 1,000 rows.
-async function loadEvents() {
-  const since = new Date(startOfToday() - 179 * DAY).toISOString();
-  const rows = [];
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await supabase.from('hub_events').select('event,item_type,item_slug,item_title,created_at')
-      .gte('created_at', since).order('created_at', { ascending: false }).range(from, from + 999);
-    if (error) return { rows: [], missing: error.code === 'PGRST205' || error.code === '42P01', error };
-    rows.push(...data);
-    if (data.length < 1000) break;
-  }
-  return { rows, missing: false, error: null };
-}
-
-function useDashboardData() {
-  const [state, setState] = useState({ loading: true, content: null, events: null, error: '' });
-  const load = async () => {
-    setState(s => ({ ...s, loading: true, error: '' }));
-    try {
-      const [content, events] = await Promise.all([loadContent(), loadEvents()]);
-      setState({ loading: false, content, events, error: '' });
-    } catch (error) {
-      setState({ loading: false, content: null, events: null, error: friendlyError(error) });
-    }
-  };
+function useContent() {
+  const [state, setState] = useState({ loading: true, content: null, error: '' });
+  const load = () => loadContent().then(content => setState({ loading: false, content, error: '' }), error => setState({ loading: false, content: null, error: friendlyError(error) }));
   useEffect(() => { load(); }, []);
   return [state, load];
 }
 
+function useStats(days) {
+  const [state, setState] = useState({ loading: true, stats: null, missing: false, error: '' });
+  useEffect(() => {
+    let active = true;
+    setState(s => ({ ...s, loading: true }));
+    supabase.rpc('dashboard_stats', { days }).then(({ data, error }) => {
+      if (!active) return;
+      if (error) setState({ loading: false, stats: null, missing: ['PGRST202', '42883', 'PGRST205', '42P01'].includes(error.code), error: friendlyError(error) });
+      else setState({ loading: false, stats: data, missing: false, error: '' });
+    });
+    return () => { active = false; };
+  }, [days]);
+  return state;
+}
+
+// Sums of "<site>:<event>" counters, for the current and the previous period.
+function counters(stats) {
+  const sum = (bucket, keys) => keys.reduce((total, key) => total + Number(stats?.totals?.[bucket]?.[key] || 0), 0);
+  const pair = keys => ({ now: sum('current', keys), before: sum('previous', keys) });
+  return {
+    visitors: { now: Number(stats?.totals?.visitors_all || 0), before: Number(stats?.totals?.visitors_all_previous || 0) },
+    views: pair(['hub:page_view', 'portfolio:page_view']),
+    hubViews: pair(['hub:page_view']), portfolioViews: pair(['portfolio:page_view']),
+    downloads: pair(['hub:download', 'portfolio:resume_download']),
+    resume: pair(['portfolio:resume_download']),
+    leads: pair(['hub:enquiry_click', 'portfolio:contact_submit']),
+    clicks: pair(['hub:buy_click', 'hub:app_open', 'portfolio:outbound_click']),
+  };
+}
+
 // ---------------------------------------------------------------------------
-// Charts
+// Pieces
 // ---------------------------------------------------------------------------
+function Delta({ now, before, days }) {
+  if (!before && !now) return <span className="dash-delta">No data yet</span>;
+  if (!before) return <span className="dash-delta">New in {days} days</span>;
+  const change = Math.round(((now - before) / before) * 100);
+  if (!change) return <span className="dash-delta">Same as previous {days} days</span>;
+  return <span className={`dash-delta ${change > 0 ? 'is-up' : 'is-down'}`} title={`${nf.format(before)} in the previous ${days} days`}>
+    <Icon name="arrow" /><b>{Math.abs(change)}%</b><span className="dash-delta-vs"> vs previous {days} days</span>
+  </span>;
+}
+
+function Kpi({ icon, label, value, pair, days, dark, note }) {
+  return <li className={`dash-kpi ${dark ? 'is-dark' : ''}`}>
+    <span className="dash-kpi-icon"><Icon name={icon} /></span>
+    <strong>{compact(value)}</strong>
+    <span className="dash-kpi-label">{label}</span>
+    {note ? <span className="dash-delta">{note}</span> : <Delta now={pair.now} before={pair.before} days={days} />}
+  </li>;
+}
+
+function Card({ title, aside, className = '', children, id }) {
+  return <section className={`dash-card ${className}`} aria-labelledby={id}>
+    <header className="dash-card-head"><h2 id={id}>{title}</h2>{aside}</header>
+    {children}
+  </section>;
+}
+
 function useWidth() {
   const ref = useRef(null);
   const [width, setWidth] = useState(0);
@@ -95,7 +126,6 @@ function useWidth() {
   return [ref, width];
 }
 
-// Round the axis top up to a clean step (1, 2 or 5 × 10^n) so the ticks are whole, readable numbers.
 function axis(max) {
   if (max <= 4) return { top: 4, step: 1 };
   const raw = max / 4;
@@ -104,254 +134,271 @@ function axis(max) {
   return { top: Math.ceil(max / step) * step, step };
 }
 
-// A column with a 4px rounded data-end and a square base.
-function columnPath(x, y, w, h) {
-  const r = Math.min(4, w / 2, h);
+// Column with a 4px rounded top (when it is the top of the stack) and a square base.
+function columnPath(x, y, w, h, round) {
+  const r = round ? Math.min(4, w / 2, h) : 0;
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
-function ColumnChart({ days, noun }) {
+// Page views per day, stacked: portfolio (ink) at the base, hub (grey) on top, a 2px surface gap between.
+function TrafficChart({ daily }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
-  const height = 200; const left = 36; const right = 4; const top = 10; const bottom = 26;
+  const height = 270; const left = 34; const right = 4; const top = 12; const bottom = 26;
   const plotW = Math.max(0, width - left - right); const plotH = height - top - bottom;
-  const max = Math.max(0, ...days.map(d => d.value));
+  const max = Math.max(0, ...daily.map(d => d.hub + d.portfolio));
   const { top: yTop, step } = axis(max);
-  const slot = days.length ? plotW / days.length : 0;
-  const barW = Math.max(1, Math.min(24, slot - 2));
+  const slot = daily.length ? plotW / daily.length : 0;
+  const barW = Math.max(2, Math.min(24, slot - 3));
   const y = value => top + plotH - (value / yTop) * plotH;
   const ticks = []; for (let v = 0; v <= yTop; v += step) ticks.push(v);
-  const labelAt = new Set([0, Math.floor((days.length - 1) / 2), days.length - 1]);
-  const current = active === null ? null : days[active];
+  const every = Math.max(1, Math.ceil(daily.length / Math.max(2, Math.floor(plotW / 64))));
+  const current = active === null ? null : daily[active];
 
   const onKey = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const last = days.length - 1;
+    const last = daily.length - 1;
     setActive(i => (event.key === 'Home' ? 0 : event.key === 'End' ? last : i === null ? last : Math.max(0, Math.min(last, i + (event.key === 'ArrowLeft' ? -1 : 1)))));
   };
 
   return <div className="dash-chart" ref={ref}>
     {width > 0 && <svg width={width} height={height} role="img" tabIndex={0} onKeyDown={onKey} onBlur={() => setActive(null)} onMouseLeave={() => setActive(null)}
-      aria-label={`${noun} per day: ${nf.format(days.reduce((sum, d) => sum + d.value, 0))} in total, highest ${nf.format(max)} in a day. Use the arrow keys to read each day.`}>
+      aria-label={`Page views per day, portfolio and hub. Highest ${nf.format(max)} in a day. Use the arrow keys to read each day.`}>
       {ticks.map(v => <g key={v}>
         <line x1={left} x2={width - right} y1={y(v)} y2={y(v)} className={v === 0 ? 'dash-baseline' : 'dash-grid'} />
         <text x={left - 8} y={y(v)} dy="0.32em" textAnchor="end" className="dash-tick">{compact(v)}</text>
       </g>)}
-      {days.map((d, i) => {
+      {daily.map((d, i) => {
         const x = left + i * slot + (slot - barW) / 2;
-        return <g key={d.key}>
+        const base = y(0); const pTop = y(d.portfolio); const hTop = y(d.portfolio + d.hub);
+        const gap = d.portfolio > 0 && d.hub > 0 ? 2 : 0;
+        const dim = active !== null && active !== i ? 'is-dim' : '';
+        return <g key={d.day}>
           {active === i && <rect x={left + i * slot} y={top} width={slot} height={plotH} className="dash-hover" />}
-          {d.value > 0 && <path d={columnPath(x, y(d.value), barW, plotH + top - y(d.value))} className={`dash-bar ${active !== null && active !== i ? 'is-dim' : ''}`} />}
-          {labelAt.has(i) && <text x={left + i * slot + slot / 2} y={height - 6} textAnchor={i === 0 ? 'start' : i === days.length - 1 ? 'end' : 'middle'} className="dash-tick">{shortDate(d.time)}</text>}
+          {d.portfolio > 0 && <path d={columnPath(x, pTop, barW, base - pTop, d.hub === 0)} className={`dash-bar is-portfolio ${dim}`} />}
+          {d.hub > 0 && <path d={columnPath(x, hTop, barW, Math.max(1, pTop - hTop - gap), true)} className={`dash-bar is-hub ${dim}`} />}
+          {i % every === 0 && <text x={left + i * slot + slot / 2} y={height - 6} textAnchor="middle" className="dash-tick">{shortDate(d.day)}</text>}
           <rect x={left + i * slot} y={top} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setActive(i)} />
         </g>;
       })}
     </svg>}
-    {current && <div className="dash-tip" role="status" style={{ left: Math.min(Math.max(left + active * slot + slot / 2, 70), width - 70) }}>
-      <strong>{nf.format(current.value)}</strong><span>{noun.toLowerCase()} · {longDate(current.time)}</span>
+    {current && <div className="dash-tip" role="status" style={{ left: Math.min(Math.max(left + active * slot + slot / 2, 90), width - 90) }}>
+      <span className="dash-tip-date">{longDate(current.day)}</span>
+      <span><i className="is-portfolio" />Portfolio<b>{nf.format(current.portfolio)}</b></span>
+      <span><i className="is-hub" />Hub<b>{nf.format(current.hub)}</b></span>
+      <span className="dash-tip-foot">{plural(current.visitors, 'visitor')} · {plural(current.downloads, 'download')}</span>
     </div>}
   </div>;
 }
 
-// A thin segmented bar: published (ink) and drafts (light). No text inside; the counts sit beside it.
-function SplitBar({ published, draft }) {
-  const total = published + draft;
-  return <div className="dash-split" role="img" aria-label={`${published} published, ${draft} drafts`}>
-    {published > 0 && <span className="is-published" style={{ flexGrow: published }} />}
-    {draft > 0 && <span className="is-draft" style={{ flexGrow: draft }} />}
-    {total === 0 && <span className="is-empty" style={{ flexGrow: 1 }} />}
-  </div>;
+function RankBars({ rows }) {
+  const max = Math.max(1, ...rows.map(r => r.value));
+  return <ol className="dash-rank">{rows.map(row => <li key={row.label}>
+    <div className="dash-rank-name"><span>{row.label}</span><b>{nf.format(row.value)}</b></div>
+    <div className="dash-rank-track"><span style={{ width: `${(row.value / max) * 100}%` }} /></div>
+  </li>)}</ol>;
 }
+
+function Empty({ children }) { return <p className="dash-empty">{children}</p>; }
 
 // ---------------------------------------------------------------------------
 // Sections
 // ---------------------------------------------------------------------------
-function Delta({ now, before, days }) {
-  const period = `vs previous ${days} days`;
-  if (!before && !now) return <span className="dash-delta">No activity {period.replace('vs ', 'in the ')}</span>;
-  if (!before) return <span className="dash-delta">New this period</span>;
-  const change = Math.round(((now - before) / before) * 100);
-  if (change === 0) return <span className="dash-delta">No change {period}</span>;
-  return <span className="dash-delta"><b aria-hidden="true">{change > 0 ? '▲' : '▼'}</b> {Math.abs(change)}% {change > 0 ? 'up' : 'down'} {period}</span>;
-}
-
-function Activity({ events, days }) {
+function Traffic({ stats, c, days }) {
   const [table, setTable] = useState(false);
-  const stats = useMemo(() => {
-    const start = startOfToday() - (days - 1) * DAY;
-    const prevStart = start - days * DAY;
-    const now = {}; const before = {};
-    const perDay = new Map();
-    for (let i = 0; i < days; i++) { const time = start + i * DAY; perDay.set(dayKey(time), { key: dayKey(time), time, value: 0 }); }
-    const top = new Map();
-    for (const row of events) {
-      const time = new Date(row.created_at).getTime();
-      if (time >= start) {
-        now[row.event] = (now[row.event] || 0) + 1;
-        if (row.event === 'download') {
-          const day = perDay.get(dayKey(time)); if (day) day.value += 1;
-          const id = `${row.item_type}:${row.item_slug || row.item_title}`;
-          const item = top.get(id) || { id, title: row.item_title || row.item_slug || 'Unknown', type: row.item_type, count: 0 };
-          item.count += 1; top.set(id, item);
-        }
-      } else if (time >= prevStart) before[row.event] = (before[row.event] || 0) + 1;
-    }
-    return { now, before, days: [...perDay.values()], top: [...top.values()].sort((a, b) => b.count - a.count).slice(0, 5) };
-  }, [events, days]);
-
-  const downloads = stats.now.download || 0;
-  return <>
-    <section className="dash-card dash-activity" aria-labelledby="dash-downloads">
-      <div className="dash-hero">
-        <div>
-          <h2 id="dash-downloads" className="dash-label">Downloads · last {days} days</h2>
-          <p className="dash-hero-value">{compact(downloads)}</p>
-          <Delta now={downloads} before={stats.before.download || 0} days={days} />
-        </div>
-        <ul className="dash-tiles">
-          {['buy_click', 'app_open', 'enquiry_click'].map(key => <li key={key}>
-            <span className="dash-label">{EVENTS[key].label}</span>
-            <strong>{compact(stats.now[key] || 0)}</strong>
-            <Delta now={stats.now[key] || 0} before={stats.before[key] || 0} days={days} />
-          </li>)}
-        </ul>
-      </div>
-      {downloads > 0 ? <ColumnChart days={stats.days} noun="Downloads" /> : <p className="dash-empty">No downloads in the last {days} days yet. They appear here as soon as someone downloads from the hub.</p>}
-      {downloads > 0 && <div className="dash-table-toggle">
-        <button type="button" className="dash-link-btn" onClick={() => setTable(!table)} aria-expanded={table}>{table ? 'Hide table' : 'Show as table'}</button>
-        {table && <div className="dash-table-wrap"><table className="dash-table"><thead><tr><th scope="col">Day</th><th scope="col">Downloads</th></tr></thead>
-          <tbody>{[...stats.days].reverse().map(d => <tr key={d.key}><td>{longDate(d.time)}</td><td>{nf.format(d.value)}</td></tr>)}</tbody></table></div>}
-      </div>}
-    </section>
-
-    <section className="dash-card" aria-labelledby="dash-top">
-      <div className="dash-card-head"><h2 id="dash-top">Most downloaded</h2><span className="dash-label">Last {days} days</span></div>
-      {stats.top.length ? <ol className="dash-rank">{stats.top.map(item => <li key={item.id}>
-        <div className="dash-rank-name"><span>{item.title}</span><small>{TYPE_LABEL[item.type] || 'Item'}</small></div>
-        <div className="dash-rank-bar"><span style={{ width: `${(item.count / stats.top[0].count) * 100}%` }} /><b>{nf.format(item.count)}</b></div>
-      </li>)}</ol> : <p className="dash-empty">Nothing downloaded in this period yet.</p>}
-    </section>
-  </>;
+  const any = c.views.now > 0;
+  return <Card id="dash-traffic" title="Traffic" className="dash-span-2" aside={<span className="dash-chip">Page views · {days} days</span>}>
+    <div className="dash-legend">
+      <div><span className="dash-swatch is-portfolio" /><strong>{compact(c.portfolioViews.now)}</strong><span>Portfolio views</span></div>
+      <div><span className="dash-swatch is-hub" /><strong>{compact(c.hubViews.now)}</strong><span>Hub views</span></div>
+    </div>
+    {any ? <TrafficChart daily={stats.daily} /> : <Empty>No page views in the last {days} days yet. They appear here as soon as someone opens either site.</Empty>}
+    {any && <div className="dash-table-toggle">
+      <button type="button" className="dash-link-btn" onClick={() => setTable(!table)} aria-expanded={table}>{table ? 'Hide table' : 'Show as table'}</button>
+      {table && <div className="dash-table-wrap is-scroll"><table className="dash-table"><thead><tr><th scope="col">Day</th><th scope="col" className="dash-num">Portfolio</th><th scope="col" className="dash-num">Hub</th><th scope="col" className="dash-num">Visitors</th><th scope="col" className="dash-num">Downloads</th></tr></thead>
+        <tbody>{[...stats.daily].reverse().map(d => <tr key={d.day}><td>{longDate(d.day)}</td><td>{nf.format(d.portfolio)}</td><td>{nf.format(d.hub)}</td><td>{nf.format(d.visitors)}</td><td>{nf.format(d.downloads)}</td></tr>)}</tbody></table></div>}
+    </div>}
+  </Card>;
 }
 
-function ContentOverview({ content, Link }) {
-  const all = Object.values(content).flat();
-  const live = all.filter(row => row.status === 'published').length;
-  return <section className="dash-section" aria-labelledby="dash-content">
-    <div className="dash-section-head">
-      <h2 id="dash-content">Content</h2>
-      <p>{plural(all.length, 'item')} · {nf.format(live)} published · {plural(all.length - live, 'draft')}</p>
+function Audience({ stats, days }) {
+  const sources = stats.sources.map(s => ({ label: s.source, value: Number(s.visits) }));
+  const devices = ['mobile', 'tablet', 'desktop'].map(key => ({ key, value: Number(stats.devices?.[key] || 0) }));
+  const totalDevices = devices.reduce((sum, d) => sum + d.value, 0);
+  return <Card id="dash-audience" title="Where visitors come from" aside={<span className="dash-chip">{days} days</span>}>
+    {sources.length ? <RankBars rows={sources} /> : <Empty>No visits recorded yet.</Empty>}
+    <div className="dash-devices">
+      <span className="dash-label">Devices</span>
+      {totalDevices > 0 ? <>
+        <div className="dash-split is-three" role="img" aria-label={devices.map(d => `${d.key} ${pct(d.value, totalDevices)}%`).join(', ')}>
+          {devices.filter(d => d.value).map(d => <span key={d.key} className={`is-${d.key}`} style={{ flexGrow: d.value }} />)}
+        </div>
+        <ul className="dash-device-list">{devices.map(d => <li key={d.key}><span className={`dash-swatch is-${d.key}`} /><Icon name={d.key === 'desktop' ? 'monitor' : 'phone'} />{d.key[0].toUpperCase() + d.key.slice(1)}<b>{pct(d.value, totalDevices)}%</b></li>)}</ul>
+      </> : <Empty>No visits recorded yet.</Empty>}
     </div>
-    {GROUPS.map(group => <div className="dash-group" key={group.key}>
-      <span className="dash-label">{group.label}</span>
-      <ul className="dash-content-grid">
-        {group.entities.map(key => {
-          const entity = ENTITIES[key]; const rows = content[key] || [];
-          const published = rows.filter(row => row.status === 'published').length;
-          const draft = rows.length - published;
-          return <li key={key}><Link to={`/${key}`} className="dash-content-card">
-            <span className="dash-content-name">{entity.label}<Icon name="arrow" /></span>
-            <strong>{nf.format(rows.length)}</strong>
-            <SplitBar published={published} draft={draft} />
-            <span className="dash-content-meta"><i className="is-published" />{nf.format(published)} live<i className="is-draft" />{plural(draft, 'draft')}</span>
-          </Link></li>;
-        })}
-      </ul>
-    </div>)}
-  </section>;
+  </Card>;
+}
+
+function TopPages({ stats }) {
+  const total = stats.pages.reduce((sum, p) => sum + Number(p.views), 0);
+  return <Card id="dash-pages" title="Top pages" className="dash-span-2" aside={<span className="dash-chip">By views</span>}>
+    {stats.pages.length ? <div className="dash-table-wrap"><table className="dash-table is-rows">
+      <thead><tr><th scope="col">#</th><th scope="col">Page</th><th scope="col" className="dash-num">Views</th><th scope="col" className="dash-num">Visitors</th><th scope="col" className="dash-hide-sm">Share</th></tr></thead>
+      <tbody>{stats.pages.map((p, i) => <tr key={`${p.site}${p.path}`}>
+        <td className="dash-num">{String(i + 1).padStart(2, '0')}</td>
+        <td><div className="dash-page"><span className={`dash-site is-${p.site}`}>{SITE_LABEL[p.site]}</span>
+          <a href={`${SITES[p.site]?.url || ''}${p.path}`} target="_blank" rel="noopener noreferrer" title={p.path}>{p.path}</a></div></td>
+        <td className="dash-num"><b>{nf.format(p.views)}</b></td>
+        <td className="dash-num">{nf.format(p.visitors)}</td>
+        <td className="dash-hide-sm"><div className="dash-share"><span className="dash-share-track"><span style={{ width: `${pct(p.views, total)}%` }} /></span><small>{pct(p.views, total)}%</small></div></td>
+      </tr>)}</tbody>
+    </table></div> : <Empty>No page views recorded yet.</Empty>}
+  </Card>;
+}
+
+function TopActions({ stats }) {
+  return <Card id="dash-actions" title="Top actions" aside={<span className="dash-chip">Downloads, clicks, leads</span>}>
+    {stats.items.length ? <ul className="dash-actions">{stats.items.slice(0, 7).map((item, i) => <li key={i}>
+      <span className="dash-action-icon"><Icon name={EVENT_ICON[item.event] || 'spark'} /></span>
+      <div><strong title={item.title}>{item.title || 'Unknown'}</strong><small>{EVENT_LABEL[item.event]} · {SITE_LABEL[item.site]}</small></div>
+      <b>{nf.format(item.count)}</b>
+    </li>)}</ul> : <Empty>No downloads, clicks or enquiries yet.</Empty>}
+  </Card>;
+}
+
+function LiveActivity({ stats }) {
+  return <Card id="dash-live" title="Latest activity" className="dash-span-2" aside={<span className="dash-chip">Both sites</span>}>
+    {stats.recent.length ? <div className="dash-table-wrap"><table className="dash-table is-rows">
+      <thead><tr><th scope="col">When</th><th scope="col">Site</th><th scope="col">Activity</th><th scope="col" className="dash-hide-sm">Device</th><th scope="col" className="dash-hide-sm">Source</th></tr></thead>
+      <tbody>{stats.recent.map((row, i) => <tr key={i}>
+        <td><span className="dash-when" title={longDate(row.created_at)}>{ago(row.created_at)}<small>{timeOf(row.created_at)}</small></span></td>
+        <td><span className={`dash-site is-${row.site}`}>{SITE_LABEL[row.site]}</span></td>
+        <td><div className="dash-activity"><Icon name={EVENT_ICON[row.event] || 'spark'} /><span><b>{EVENT_LABEL[row.event] || row.event}</b> {row.event === 'page_view' ? row.path : row.title || row.path}</span></div></td>
+        <td className="dash-hide-sm dash-muted">{row.device ? row.device[0].toUpperCase() + row.device.slice(1) : '—'}</td>
+        <td className="dash-hide-sm dash-muted">{row.referrer || '—'}</td>
+      </tr>)}</tbody>
+    </table></div> : <Empty>Nothing recorded yet. Open either live site and it shows up here.</Empty>}
+  </Card>;
 }
 
 function Attention({ content, Link }) {
   const items = [];
   const add = (count, text, to) => { if (count > 0) items.push({ count, text, to }); };
   const noCover = key => (content[key] || []).filter(row => row.status === 'published' && !row.cover_url).length;
-  add((content.projects || []).filter(row => projectPageGaps(row).length).length, 'projects with an incomplete page', '/projects');
-  add((content.resources || []).filter(row => !(Number(row.price) > 0) && !row.file_url).length, 'resources with no file or price (shown as Coming soon)', '/resources');
-  add(noCover('resources'), 'published resources without a cover', '/resources');
-  add(noCover('courses'), 'published courses without a cover', '/courses');
-  add(noCover('projects'), 'published projects without a cover', '/projects');
-  add(noCover('services'), 'published services without a cover', '/services');
+  add((content.projects || []).filter(row => projectPageGaps(row).length).length, 'Projects with an incomplete page', '/projects');
+  add((content.resources || []).filter(row => !(Number(row.price) > 0) && !row.file_url).length, 'Resources with no file or price', '/resources');
+  add(noCover('projects'), 'Live projects without a cover', '/projects');
+  add(noCover('resources'), 'Live resources without a cover', '/resources');
+  add(noCover('courses'), 'Live courses without a cover', '/courses');
+  add(noCover('services'), 'Live services without a cover', '/services');
   for (const group of GROUPS) for (const key of group.entities) {
     const drafts = (content[key] || []).filter(row => row.status !== 'published').length;
-    add(drafts, `${drafts === 1 ? 'draft' : 'drafts'} in ${ENTITIES[key].label}`, `/${key}?status=draft`);
+    add(drafts, `${drafts === 1 ? 'Draft' : 'Drafts'} in ${ENTITIES[key].label}`, `/${key}?status=draft`);
   }
-  return <section className="dash-card" aria-labelledby="dash-attention">
-    <div className="dash-card-head"><h2 id="dash-attention">Needs attention</h2><span className="dash-label">{items.length ? plural(items.length, 'item') : 'All clear'}</span></div>
-    {items.length ? <ul className="dash-todo">{items.slice(0, 8).map(item => <li key={item.text}><Link to={item.to}>
+  return <Card id="dash-attention" title="Needs attention" aside={<span className="dash-chip">{items.length ? plural(items.length, 'item') : 'All clear'}</span>}>
+    {items.length ? <ul className="dash-todo">{items.slice(0, 7).map(item => <li key={item.text}><Link to={item.to}>
       <strong>{nf.format(item.count)}</strong><span>{item.text}</span><Icon name="arrow" />
-    </Link></li>)}</ul> : <p className="dash-empty">Nothing to fix. Every page is complete and live.</p>}
-  </section>;
+    </Link></li>)}</ul> : <Empty>Nothing to fix. Every page is complete and live.</Empty>}
+  </Card>;
+}
+
+function ContentTable({ content, Link }) {
+  const rows = GROUPS.flatMap(group => group.entities.map(key => {
+    const list = content[key] || [];
+    const live = list.filter(row => row.status === 'published').length;
+    const updated = list.reduce((latest, row) => (row.updated_at && row.updated_at > latest ? row.updated_at : latest), '');
+    return { key, site: group.key, label: ENTITIES[key].label, total: list.length, live, drafts: list.length - live, updated };
+  }));
+  const all = rows.reduce((sum, r) => sum + r.total, 0);
+  const live = rows.reduce((sum, r) => sum + r.live, 0);
+  return <Card id="dash-content" title="Content" className="dash-span-2" aside={<span className="dash-chip">{plural(all, 'item')} · {pct(live, all)}% live</span>}>
+    <div className="dash-table-wrap"><table className="dash-table is-rows">
+      <thead><tr><th scope="col">Section</th><th scope="col" className="dash-num">Items</th><th scope="col" className="dash-num">Live</th><th scope="col" className="dash-num">Drafts</th><th scope="col" className="dash-hide-sm">Published</th><th scope="col" className="dash-hide-sm">Last edit</th></tr></thead>
+      <tbody>{rows.map(r => <tr key={r.key}>
+        <td><Link to={`/${r.key}`} className="dash-section-link"><span className={`dash-site is-${r.site}`}>{SITE_LABEL[r.site]}</span>{r.label}</Link></td>
+        <td className="dash-num"><b>{nf.format(r.total)}</b></td>
+        <td className="dash-num">{nf.format(r.live)}</td>
+        <td className="dash-num">{r.drafts ? <Link to={`/${r.key}?status=draft`} className="dash-draft-link">{nf.format(r.drafts)}</Link> : <span className="dash-muted">0</span>}</td>
+        <td className="dash-hide-sm"><div className="dash-share"><span className="dash-share-track"><span style={{ width: `${pct(r.live, r.total)}%` }} /></span><small>{r.total ? `${pct(r.live, r.total)}%` : '—'}</small></div></td>
+        <td className="dash-hide-sm dash-muted">{r.updated ? ago(r.updated) : '—'}</td>
+      </tr>)}</tbody>
+    </table></div>
+  </Card>;
 }
 
 function RecentEdits({ content, Link }) {
   const rows = Object.entries(content).flatMap(([key, list]) => list.map(row => ({ key, row })))
     .filter(({ row }) => row.updated_at)
-    .sort((a, b) => new Date(b.row.updated_at) - new Date(a.row.updated_at)).slice(0, 8);
-  return <section className="dash-card" aria-labelledby="dash-edits">
-    <div className="dash-card-head"><h2 id="dash-edits">Recent edits</h2><span className="dash-label">Admin</span></div>
+    .sort((a, b) => new Date(b.row.updated_at) - new Date(a.row.updated_at)).slice(0, 7);
+  return <Card id="dash-edits" title="Recent edits" aside={<span className="dash-chip">Admin</span>}>
     {rows.length ? <ul className="dash-feed">{rows.map(({ key, row }) => {
       const entity = ENTITIES[key];
       const created = Math.abs(new Date(row.updated_at) - new Date(row.created_at)) < 60000;
       return <li key={`${key}-${row.id}`}>
         <span className="dash-feed-dot" aria-hidden="true" />
         <div><Link to={`/${key}/${row.id}`}>{row[entity.titleKey] || 'Untitled'}</Link>
-          <small>{created ? 'Created' : 'Updated'} in {entity.label} · {SITES[entity.site].label}{row.status !== 'published' ? ' · draft' : ''}</small></div>
-        <time dateTime={row.updated_at} title={longDate(new Date(row.updated_at))}>{ago(row.updated_at)}</time>
+          <small>{created ? 'Created' : 'Updated'} · {entity.label}{row.status !== 'published' ? ' · draft' : ''}</small></div>
+        <time dateTime={row.updated_at} title={longDate(row.updated_at)}>{ago(row.updated_at)}</time>
       </li>;
-    })}</ul> : <p className="dash-empty">No edits yet.</p>}
-  </section>;
-}
-
-function RecentVisitors({ events }) {
-  const rows = events.slice(0, 8);
-  return <section className="dash-card" aria-labelledby="dash-visitors">
-    <div className="dash-card-head"><h2 id="dash-visitors">Visitor activity</h2><span className="dash-label">Hub</span></div>
-    {rows.length ? <ul className="dash-feed">{rows.map((row, i) => <li key={`${row.created_at}-${i}`}>
-      <span className="dash-feed-dot is-hollow" aria-hidden="true" />
-      <div><span className="dash-feed-title">{EVENTS[row.event]?.verb || row.event} {row.item_title || row.item_slug || 'an item'}</span>
-        <small>{TYPE_LABEL[row.item_type] || 'Hub'}{row.item_type === 'service' || !row.item_type ? ' · WhatsApp' : ''}</small></div>
-      <time dateTime={row.created_at} title={longDate(new Date(row.created_at))}>{ago(row.created_at)}</time>
-    </li>)}</ul> : <p className="dash-empty">No visitor activity recorded yet.</p>}
-  </section>;
+    })}</ul> : <Empty>No edits yet.</Empty>}
+  </Card>;
 }
 
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 export default function Dashboard({ Link }) {
-  const [{ loading, content, events, error }, reload] = useDashboardData();
   const [days, setDays] = useState(30);
+  const [{ loading: contentLoading, content, error: contentError }, reloadContent] = useContent();
+  const { loading: statsLoading, stats, missing, error: statsError } = useStats(days);
+  const c = useMemo(() => counters(stats), [stats]);
+  const ready = stats && !missing;
 
   return <div className="dash">
-    <div className="adm-head">
-      <div><span className="eyebrow">{longDate(Date.now())}</span><h1>{greeting()}.</h1></div>
-      <div className="adm-head-actions">
-        <Link to="/resources/new" className="button button-secondary"><Icon name="plus" /> Resource</Link>
-        <Link to="/projects/new" className="button button-primary"><Icon name="plus" /> Project</Link>
+    <div className="dash-top">
+      <div>
+        <span className="eyebrow">{longDate(Date.now())}</span>
+        <h1>{greeting()}, Yusuf.</h1>
+        <p className="dash-sub">Here is how your hub and portfolio are doing{ready && stats.live > 0 ? '' : '.'}{ready && stats.live > 0 && <> · <span className="dash-live"><i />{plural(stats.live, 'person', 'people')} on the sites now</span></>}</p>
+      </div>
+      <div className="dash-top-actions">
+        <div className="adm-seg" role="radiogroup" aria-label="Period">
+          {RANGES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={days === value} className={days === value ? 'active' : ''} onClick={() => setDays(value)}>{label}</button>)}
+        </div>
+        <Link to="/projects/new" className="button button-primary"><Icon name="plus" /> New project</Link>
       </div>
     </div>
 
-    {error && <div className="adm-banner is-error"><span>{error}</span><button className="button button-secondary" type="button" onClick={reload}>Try again</button></div>}
-    {loading ? <div className="dash-skeleton" aria-busy="true"><span /><span /><span /></div> : content && <>
-      <div className="dash-section-head dash-activity-head">
-        <h2>Hub activity</h2>
-        {!events.missing && !events.error && <div className="adm-seg" role="radiogroup" aria-label="Period">
-          {RANGES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={days === value} className={days === value ? 'active' : ''} onClick={() => setDays(value)}>{label}</button>)}
-        </div>}
+    {missing && <div className="adm-banner"><span>Visitor analytics is not set up yet. Run the <code>site_events</code> migration; page views, downloads and enquiries from both sites then appear here.</span></div>}
+    {!missing && statsError && <div className="adm-banner is-error"><span>Visitor analytics could not load: {statsError}</span></div>}
+    {contentError && <div className="adm-banner is-error"><span>{contentError}</span><button className="button button-secondary" type="button" onClick={reloadContent}>Try again</button></div>}
+
+    {ready ? <div className={statsLoading ? 'dash-stale' : ''}>
+      <ul className="dash-kpis" aria-label={`Last ${days} days`}>
+        <Kpi dark icon="users" label="Visitors" value={c.visitors.now} pair={c.visitors} days={days} />
+        <Kpi icon="eye" label="Page views" value={c.views.now} pair={c.views} days={days} />
+        <Kpi icon="download" label="Downloads" value={c.downloads.now} pair={c.downloads} days={days} />
+        <Kpi icon="message" label="Enquiries" value={c.leads.now} pair={c.leads} days={days} />
+        <Kpi icon="pointer" label="Clicks out" value={c.clicks.now} pair={c.clicks} days={days} />
+      </ul>
+      <div className="dash-grid">
+        <Traffic stats={stats} c={c} days={days} />
+        <Audience stats={stats} days={days} />
+        <TopPages stats={stats} />
+        <TopActions stats={stats} />
+        <LiveActivity stats={stats} />
+        {content && <Attention content={content} Link={Link} />}
+        {content && <ContentTable content={content} Link={Link} />}
+        {content && <RecentEdits content={content} Link={Link} />}
       </div>
-      {events.missing
-        ? <div className="adm-banner"><span>Visitor tracking is not set up yet. Run the <code>hub_events</code> migration, then downloads, buy clicks, app opens and enquiries appear here.</span></div>
-        : events.error ? <div className="adm-banner is-error"><span>Visitor activity could not load: {friendlyError(events.error)}</span></div>
-          : <div className="dash-row dash-row-activity"><Activity events={events.rows} days={days} /></div>}
-
-      <ContentOverview content={content} Link={Link} />
-
-      <div className="dash-row">
+    </div> : (statsLoading || contentLoading) && !missing ? <div className="dash-skeleton" aria-busy="true"><span /><span /><span /></div>
+      : content && <div className="dash-grid">
         <Attention content={content} Link={Link} />
         <RecentEdits content={content} Link={Link} />
-      </div>
-      {!events.missing && !events.error && <div className="dash-row dash-row-single"><RecentVisitors events={events.rows} /></div>}
-    </>}
+        <ContentTable content={content} Link={Link} />
+      </div>}
+
+    {ready && <p className="dash-note"><Icon name="clock" /><span>Counts are live from both sites (yusufaiman.me and hub.yusufaiman.me); bots and test sites are skipped. To keep your own visits out, open each site once with <code>?notrack=1</code> on every device you use.</span></p>}
   </div>;
 }
