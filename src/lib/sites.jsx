@@ -3,8 +3,8 @@ import React, { createContext, useContext } from 'react';
 
 const trim = url => (url || '').replace(/\/$/, '');
 export const SITES = {
-  hub: { label: 'Hub', url: trim(import.meta.env.VITE_HUB_URL) },
-  portfolio: { label: 'Portfolio', url: trim(import.meta.env.VITE_PORTFOLIO_URL) || 'https://yusufaiman.me' },
+  hub: { label: 'Hub', url: trim(import.meta.env.VITE_HUB_URL) || 'https://hub.yusufaiman.me' },
+  portfolio: { label: 'Portfolio', url: trim(import.meta.env.VITE_PORTFOLIO_URL) || 'https://www.yusufaiman.me' },
 };
 
 // "/assets/x.png" lives on the site that serves it; full URLs (Supabase Storage) are used as they are.

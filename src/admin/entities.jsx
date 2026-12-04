@@ -1014,3 +1014,6 @@ export const GROUPS = [
 ];
 
 export const ENTITIES = { resources, courses, apps, services, projects, experiences, skills, achievements, about, resumes, updates };
+
+/** What a project row's page is still missing (empty when the page is complete). Used by the dashboard. */
+export const projectPageGaps = row => detailGaps(readDetails(row.details));

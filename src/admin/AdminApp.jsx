@@ -7,10 +7,11 @@ import { Icon, ThemeToggle } from '../ui/shared';
 import { ENTITIES, GROUPS } from './entities';
 import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
 import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
+import Dashboard from './Dashboard';
 import './admin.css';
 
 // ---------------------------------------------------------------------------
-// Tiny router: /<section> and /<section>/<id | new>
+// Tiny router: / (dashboard), /<section> and /<section>/<id | new>
 // ---------------------------------------------------------------------------
 let leaveGuard = null; // set by the editor while it has unsaved changes
 
@@ -103,25 +104,56 @@ function Notice({ title, text, children }) {
 // ---------------------------------------------------------------------------
 // Shell
 // ---------------------------------------------------------------------------
-// Two rows: the brand, the site switch (Hub / Portfolio) and actions; then the sections of that site.
+const signOut = () => { if (!leaveGuard || leaveGuard()) { leaveGuard = null; supabase.auth.signOut(); } };
+
+// The signed-in account: an initial that opens a small menu with the email and Sign out.
+function AccountMenu({ email }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = event => { if (!ref.current?.contains(event.target)) setOpen(false); };
+    const onKey = event => { if (event.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus(); } };
+    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return <div className="adm-account" ref={ref}>
+    <button type="button" className="adm-avatar" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={email}>
+      {(email || '?').slice(0, 1).toUpperCase()}<span className="sr-only">Account</span>
+    </button>
+    {open && <div className="adm-account-menu" role="menu">
+      <p><span className="dash-label">Signed in as</span><strong>{email}</strong></p>
+      <button type="button" role="menuitem" onClick={signOut}><Icon name="logout" /> Sign out</button>
+    </div>}
+  </div>;
+}
+
+// Two rows. Top: brand, links to both live sites, theme and account.
+// Below: every section in one bar, grouped by site, with Dashboard first. The active one is underlined.
 function AdminShell({ session, entityKey, children }) {
-  const group = GROUPS.find(g => g.entities.includes(entityKey)) || GROUPS[0];
-  const siteUrl = SITES[group.key]?.url;
+  const navRef = useRef(null);
+  useEffect(() => { navRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [entityKey]);
   return <div className="adm">
-    <header className="adm-top"><div className="adm-container adm-top-inner">
-      <Link to={`/${GROUPS[0].entities[0]}`} className="adm-brand"><Brand /></Link>
-      <nav className="adm-sites" aria-label="Site">
-        {GROUPS.map(g => <Link key={g.key} to={`/${g.entities[0]}`} className={g.key === group.key ? 'active' : ''} aria-current={g.key === group.key ? 'true' : undefined}>{g.label}</Link>)}
-      </nav>
-      <div className="adm-top-actions">
-        {siteUrl && <a className="adm-icon-btn" href={siteUrl} target="_blank" rel="noopener noreferrer" title={`View ${group.label.toLowerCase()}`}><Icon name="external" /><span className="sr-only">View {group.label.toLowerCase()}</span></a>}
-        <ThemeToggle />
-        <button className="adm-icon-btn" type="button" onClick={() => { if (!leaveGuard || leaveGuard()) { leaveGuard = null; supabase.auth.signOut(); } }} title={`Sign out (${session.user.email})`}><Icon name="logout" /><span className="sr-only">Sign out</span></button>
+    <header className="adm-top">
+      <div className="adm-container adm-top-inner">
+        <Link to="/" className="adm-brand"><Brand /></Link>
+        <div className="adm-top-actions">
+          {Object.entries(SITES).filter(([, site]) => site.url).map(([key, site]) => <a key={key} className="adm-site-link" href={site.url} target="_blank" rel="noopener noreferrer">{site.label}<Icon name="external" /></a>)}
+          <span className="adm-top-sep" aria-hidden="true" />
+          <ThemeToggle />
+          <AccountMenu email={session.user.email} />
+        </div>
       </div>
-    </div>
-    <div className="adm-container"><nav className="adm-tabs" aria-label={`${group.label} sections`}>
-      {group.entities.map(key => ENTITIES[key]).map(entity => <Link key={entity.key} to={`/${entity.key}`} className={entityKey === entity.key ? 'active' : ''} aria-current={entityKey === entity.key ? 'page' : undefined}>{entity.label}</Link>)}
-    </nav></div></header>
+      <div className="adm-container">
+        <nav className="adm-nav" aria-label="Sections" ref={navRef}>
+          <Link to="/" className={entityKey === 'dashboard' ? 'active' : ''} aria-current={entityKey === 'dashboard' ? 'page' : undefined}><Icon name="grid" /> Dashboard</Link>
+          {GROUPS.map(group => <div className="adm-nav-group" role="group" aria-label={group.label} key={group.key}>
+            <span className="adm-nav-label" aria-hidden="true">{group.label}</span>
+            {group.entities.map(key => ENTITIES[key]).map(entity => <Link key={entity.key} to={`/${entity.key}`} className={entityKey === entity.key ? 'active' : ''} aria-current={entityKey === entity.key ? 'page' : undefined}>{entity.label}</Link>)}
+          </div>)}
+        </nav>
+      </div>
+    </header>
     <main className="adm-container adm-main">{children}</main>
     <Toasts />
   </div>;
@@ -148,7 +180,7 @@ function Thumb({ thumb }) {
 function ListView({ entity }) {
   const [{ rows, loading, error }, reload] = useRows(entity);
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState(() => { const value = new URLSearchParams(window.location.search).get('status'); return ['published', 'draft'].includes(value) ? value : 'all'; });
   const [pendingDelete, setPendingDelete] = useState(null);
   const [busy, setBusy] = useState(false);
   const [ctx, setCtx] = useState({});
@@ -374,15 +406,17 @@ export default function AdminApp() {
     robots.content = 'noindex, nofollow';
   }, []);
 
-  const [section = GROUPS[0].entities[0], id] = path.split('/').filter(Boolean);
+  const [section = 'dashboard', id] = path.split('/').filter(Boolean);
+  const isDashboard = section === 'dashboard';
   const entity = ENTITIES[section];
-  useEffect(() => { if (!entity && auth.status === 'admin') navigate(`/${GROUPS[0].entities[0]}`, { replace: true }); }, [entity, auth.status]);
+  useEffect(() => { if (!entity && !isDashboard && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, auth.status]);
 
   if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
   if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
   if (auth.status === 'signed-out') return <LoginView />;
   if (auth.status === 'error') return <Notice title="Something went wrong." text={auth.error}><button className="button button-primary adm-block" type="button" onClick={() => window.location.reload()}>Reload</button></Notice>;
   if (auth.status === 'not-admin') return <Notice title="No admin access." text={`${auth.session.user.email} is signed in but is not an admin.`}><button className="button button-primary adm-block" type="button" onClick={() => supabase.auth.signOut()}>Sign out</button></Notice>;
+  if (isDashboard) return <AdminShell session={auth.session} entityKey="dashboard"><Dashboard Link={Link} /></AdminShell>;
   if (!entity) return null;
 
   return <AdminShell session={auth.session} entityKey={entity.key}>

@@ -52,12 +52,25 @@ Admin emails stay out of migrations, because migrations are committed.
 
 | Path | Screen |
 | --- | --- |
-| `/` | Resources (the first Hub section) |
-| `/:section` | List: search, status filter (All / Published / Drafts), rows with thumbnail, group, price, status and updated date. Row actions: open, duplicate (as a draft), delete. |
+| `/` | Dashboard (`src/admin/Dashboard.jsx`), described below |
+| `/:section` | List: search, status filter (All / Published / Drafts; `?status=draft` preselects it), rows with thumbnail, group, price, status and updated date. Row actions: open, duplicate (as a draft), delete. |
 | `/:section/new` | Editor for a new item |
 | `/:section/:id` | Editor for an existing item |
 
-The top bar has a **Hub / Portfolio** switch, and a second row with that group's sections. "View site" opens the chosen site.
+**Top bar**: row 1 holds the brand, links to both live sites, the theme toggle and the account menu (email, Sign out). Row 2 lists every section, grouped under Hub and Portfolio, with Dashboard first; the active section is underlined. On a phone, row 2 scrolls sideways.
+
+**Dashboard** shows:
+- **Hub activity** from `hub_events`, over 7, 30 or 90 days:
+  - downloads per day, with a table view;
+  - buy clicks, app opens and WhatsApp enquiries;
+  - each compared with the previous period;
+  - the most downloaded items.
+- **Content**: totals per section, with a published/draft bar.
+- **Needs attention**: incomplete project pages, free resources with no file, published items without a cover, and drafts. Each links to its list.
+- **Recent edits** across every table.
+- **Latest visitor actions.**
+
+Before the `hub_events` migration is pushed, the activity section shows a note instead.
 
 ## Editor
 
@@ -128,8 +141,9 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000200_resumes.sql` | `resumes` (the Resume builder), same conventions and RLS |
 | `20261205000300_skill_logos.sql` | `skills.logo_url`: optional uploaded logo (shown instead of the built-in brand icon) |
 | `20261205000400_project_details.sql` | `projects.details` (jsonb): everything on a project's page beyond the card |
+| `20261205000500_hub_events.sql` | `hub_events`: downloads, buy clicks, app opens and enquiries recorded by the hub (`src/lib/track.js`). Anyone can insert (only those columns; no personal data); only admins can read or delete. Pushed 2026-12-04. |
 
-All ten are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
+All eleven are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
 - `supabase/seed-experiences-achievements.sql`: `node --experimental-strip-types scripts/generate-work-seed.mjs`
 - `supabase/seed-about.sql`: `node --experimental-strip-types scripts/generate-about-seed.mjs`
