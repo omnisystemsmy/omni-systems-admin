@@ -12,8 +12,11 @@ const lit = value => {
   if (Array.isArray(value)) return value.length ? `array[${value.map(lit).join(', ')}]::text[]` : `'{}'::text[]`;
   return `'${String(value).replace(/'/g, "''")}'`;
 };
+// Text columns declared `not null default ''` in the migration: an empty value must stay '', not null.
+const NOT_NULL_TEXT = new Set(['description', 'summary', 'icon', 'body']);
+const cell = (column, value) => (NOT_NULL_TEXT.has(column) && (value ?? '') === '' ? "''" : lit(value));
 const insert = (table, columns, rows) => {
-  const values = rows.map(row => `  (${columns.map(([, get]) => lit(get(row))).join(', ')})`).join(',\n');
+  const values = rows.map(row => `  (${columns.map(([column, get]) => cell(column, get(row))).join(', ')})`).join(',\n');
   return `insert into public.${table} (${columns.map(([name]) => name).join(', ')}) values\n${values}\non conflict (slug) do nothing;\n`;
 };
 

@@ -75,9 +75,13 @@ The top bar has a **Hub / Portfolio** switch, and a second row with that group's
 | --- | --- |
 | Projects | name, slug, category, stage (Completed / In development), summary, description, technologies, cover, live URL, "Case study page" switch (`details_available`), featured |
 | Skills | name, slug, primary and secondary categories, description, icon, verification (Confirmed / Project based / Needs verification), related projects, keywords, featured |
+| Experience | role (title), slug, organisation, category, period, current switch, description, skills, logo, link, featured |
+| Achievements | title, slug, organisation, category, year, description, cover, link, featured |
+| About page | one row per section: kind (Hero, Text, Facts, Timeline, List), small label, title (`*words*` in italics), slug (the `#anchor`), text, and items edited as rows (stats, facts, steps or points) |
+| Resume | name of the resume, header (name, headline, location, email, phone, website, LinkedIn, GitHub), summary, picked experience and projects (each with its own bullet points), education rows, skills (toggles by category), picked achievements, additional rows, optional PDF. Featured = shown at /resume |
 | Updates | title, slug, kind, summary, body, cover, link, published date, tags, featured |
 
-Case-study pages stay in the portfolio's code. `details_available` only tells the site whether to link to one. The portfolio has no updates page yet, so updates have no "View live" link.
+The portfolio reads published projects, experience, skills, achievements and About sections server-side and refreshes every 60 seconds, so edits appear within about a minute (see `WEBSITE-YUSUF-AIMAN/docs/content-from-supabase.md`). Case-study pages stay in the portfolio's code. `details_available` only tells the site whether to link to one. The portfolio has no updates page yet, so updates have no "View live" link.
 
 ## Code
 
@@ -119,8 +123,16 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261203000200_apps_services.sql` | `apps` and `services` |
 | `20261203000300_service_divisions_and_covers.sql` | `service_divisions`, `services.cover_url` |
 | `20261204000000_portfolio.sql` | `projects`, `skills`, `updates`, with the same conventions and RLS |
+| `20261205000000_experiences_achievements.sql` | `experiences`, `achievements`, same conventions and RLS |
+| `20261205000100_about_sections.sql` | `about_sections` (the About page), same conventions and RLS |
+| `20261205000200_resumes.sql` | `resumes` (the Resume builder), same conventions and RLS |
+| `20261205000300_skill_logos.sql` | `skills.logo_url`: optional uploaded logo (shown instead of the built-in brand icon) |
 
-All five are pushed. RLS on the portfolio tables was checked with the publishable key on 2026-12-04: anonymous inserts are refused, and reads return only published rows.
+All nine are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
+
+- `supabase/seed-experiences-achievements.sql`: `node --experimental-strip-types scripts/generate-work-seed.mjs`
+- `supabase/seed-about.sql`: `node --experimental-strip-types scripts/generate-about-seed.mjs`
+- `supabase/seed-resume.sql`: `node --experimental-strip-types scripts/generate-resume-seed.mjs` RLS on the portfolio tables was checked with the publishable key on 2026-12-04: anonymous inserts are refused, and reads return only published rows.
 
 ## Deploy
 

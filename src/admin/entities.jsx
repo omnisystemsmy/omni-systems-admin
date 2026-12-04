@@ -1,4 +1,4 @@
-// What the admin can manage. Hub: resources, courses, apps, services. Portfolio: projects, skills, updates.
+// What the admin can manage. Hub: resources, courses, apps, services. Portfolio: projects, experience, skills, achievements, the About page, resumes, updates.
 // Each entity says which columns it has, how its form looks, how it is validated and how a row is listed.
 import React from 'react';
 import { supabase } from '../lib/supabase';
@@ -431,8 +431,8 @@ const projects = {
 const skills = {
   key: 'skills', site: 'portfolio', table: 'skills', label: 'Skills', singular: 'skill', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Verified',
-  columns: ['name', 'slug', 'primary_category', 'secondary_categories', 'description', 'icon', 'verification', 'related_projects', 'keywords', 'featured', 'status', 'sort_order'],
-  blank: () => ({ name: '', slug: '', primary_category: 'Programming Languages', secondary_categories: [], description: '', icon: '', verification: 'confirmed', related_projects: [], keywords: [], featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['name', 'slug', 'primary_category', 'secondary_categories', 'description', 'icon', 'logo_url', 'verification', 'related_projects', 'keywords', 'featured', 'status', 'sort_order'],
+  blank: () => ({ name: '', slug: '', primary_category: 'Programming Languages', secondary_categories: [], description: '', icon: '', logo_url: '', verification: 'confirmed', related_projects: [], keywords: [], featured: false, status: 'draft', sort_order: 0 }),
   loadContext: async () => {
     const [categories, projectsRes] = await Promise.all([distinct('skills', 'primary_category', SKILL_CATEGORIES), supabase.from('projects').select('slug, name').order('sort_order')]);
     return { categories, projects: (projectsRes.data || []).map(p => [p.slug, p.name]) };
@@ -444,7 +444,7 @@ const skills = {
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), primary_category: form.primary_category.trim(), secondary_categories: form.secondary_categories.filter(c => c !== form.primary_category),
-    description: form.description.trim(), icon: form.icon.trim(), verification: form.verification, related_projects: form.related_projects, keywords: form.keywords,
+    description: form.description.trim(), icon: form.icon.trim(), logo_url: nil(form.logo_url), verification: form.verification, related_projects: form.related_projects, keywords: form.keywords,
   }),
   Form: ({ form, set, errors, ctx, setTitle, setSlug }) => {
     const categories = [...new Set([...(ctx.categories || SKILL_CATEGORIES), form.primary_category].filter(Boolean))];
@@ -464,17 +464,19 @@ const skills = {
         <TagInput label="Related projects" value={form.related_projects} onChange={value => set('related_projects', value)} placeholder="Pick projects…" suggestions={ctx.projects || []} hint="Projects that show this skill. Pick from the list." />
       </section>
       <section className="adm-card">
-        <h2>Icon</h2>
+        <h2>Logo</h2>
+        <UploadField label="Logo image" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`skills/${form.slug}`} />
+        <p className="adm-note">Optional. A square PNG or WebP with a transparent background works best. With no logo, the portfolio uses its built-in brand icon for the icon key below, in the brand's colour.</p>
         <Field label="Icon key" hint={`Leave empty to use “${form.slug || 'the slug'}”. The portfolio maps keys to brand icons; unknown keys get a generic icon.`}><input value={form.icon} onChange={event => set('icon', event.target.value.toLowerCase().trim())} spellCheck={false} placeholder={form.slug} /></Field>
       </section>
     </>;
   },
   Preview: ({ form }) => <div className="adm-preview-card adm-preview-skill">
-    <div className="adm-preview-body"><span className="adm-skill-mark">{(form.name || 'S').replace(/[^A-Za-z0-9+#.]/g, '').slice(0, 3).toUpperCase() || 'S'}</span><small>{form.primary_category}</small><b>{form.name || 'Untitled skill'}</b><p>{form.description || 'Description appears here.'}</p></div>
+    <div className="adm-preview-body"><span className="adm-skill-mark">{form.logo_url ? <SiteImg src={form.logo_url} alt="" /> : ((form.name || 'S').replace(/[^A-Za-z0-9+#.]/g, '').slice(0, 3).toUpperCase() || 'S')}</span><small>{form.primary_category}</small><b>{form.name || 'Untitled skill'}</b><p>{form.description || 'Description appears here.'}</p></div>
     <div className="adm-preview-foot"><span className={`adm-price ${form.verification === 'needs_verification' ? 'is-soon' : 'is-free'}`}>{VERIFICATION_LABEL[form.verification]}</span><span className="adm-price is-soon">{form.related_projects.length} project{form.related_projects.length === 1 ? '' : 's'}</span></div>
   </div>,
   row: {
-    thumb: row => ({ text: row.name.replace(/[^A-Za-z0-9+#.]/g, '').slice(0, 3).toUpperCase() || row.name, mono: true }),
+    thumb: row => (row.logo_url ? { img: row.logo_url, contain: true } : { text: row.name.replace(/[^A-Za-z0-9+#.]/g, '').slice(0, 3).toUpperCase() || row.name, mono: true }),
     sub: row => `${row.slug}${(row.related_projects || []).length ? ` · ${row.related_projects.length} project${row.related_projects.length === 1 ? '' : 's'}` : ''}`,
     group: row => row.primary_category,
     price: row => ({ kind: row.verification === 'needs_verification' ? 'soon' : 'free', label: VERIFICATION_LABEL[row.verification] }),
@@ -530,9 +532,374 @@ const updates = {
   publicPath: () => '', // the portfolio has no updates page yet
 };
 
+const EXPERIENCE_CATEGORIES = ['Professional', 'Leadership', 'Entrepreneurship', 'Volunteering'];
+const ACHIEVEMENT_CATEGORIES = ['Academic', 'Entrepreneurship', 'Leadership', 'Technology', 'Communication', 'Personal'];
+const initialsOf = text => (text || 'New').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+
+const experiences = {
+  key: 'experiences', site: 'portfolio', table: 'experiences', label: 'Experience', singular: 'experience', titleKey: 'title',
+  groupHeader: 'Category', priceHeader: 'Period',
+  columns: ['title', 'slug', 'organisation', 'category', 'period', 'is_current', 'description', 'skills', 'logo_url', 'link_url', 'featured', 'status', 'sort_order'],
+  blank: () => ({ title: '', slug: '', organisation: '', category: 'Professional', period: '', is_current: false, description: '', skills: [], logo_url: '', link_url: '', featured: false, status: 'draft', sort_order: 0 }),
+  loadContext: async () => {
+    const [categories, skills] = await Promise.all([distinct('experiences', 'category', EXPERIENCE_CATEGORIES), distinctTags('experiences', 'skills')]);
+    return { categories, skills };
+  },
+  validate: form => linkCheck(commonChecks(form, 'title'), 'link_url', form.link_url),
+  toPayload: form => ({
+    ...commonPayload(form, 'title'), organisation: form.organisation.trim(), category: form.category.trim() || 'Professional',
+    period: form.period.trim(), is_current: Boolean(form.is_current), description: form.description.trim(), skills: form.skills,
+    logo_url: nil(form.logo_url), link_url: nil(form.link_url),
+  }),
+  Form: ({ form, set, errors, ctx, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Details</h2>
+      <TitleSlug label="Role" placeholder="e.g. Founder & Software Developer" titleKey="title" prefix="ID: " {...{ form, errors, setTitle, setSlug }} />
+      <Field label="Organisation"><input value={form.organisation} onChange={event => set('organisation', event.target.value)} placeholder="e.g. Omni Systems Technology" /></Field>
+      <div className="adm-two">
+        <CreatableSelect label="Category" value={form.category} options={asOptions([...new Set([...(ctx.categories || EXPERIENCE_CATEGORIES), form.category].filter(Boolean))])} onChange={value => set('category', value)} onCreate={keepNew} hint="A filter on the Work page." />
+        <Field label="Period" hint="Shown as written."><input value={form.period} onChange={event => set('period', event.target.value)} placeholder="e.g. January 2026 — Present" /></Field>
+      </div>
+      <Switch label="Current role" hint="Marks the card as current." checked={form.is_current} onChange={value => set('is_current', value)} />
+      <Field label="Short description" hint={`${form.description.length}/240 · shown on the card`}><textarea rows={3} value={form.description} onChange={event => set('description', event.target.value)} maxLength={240} /></Field>
+      <TagInput label="Skills" value={form.skills} onChange={value => set('skills', value)} placeholder="Next.js, Leadership…" suggestions={asOptions(ctx.skills || [])} hint="The first two show on the card." />
+    </section>
+    <section className="adm-card">
+      <h2>Logo & link</h2>
+      <UploadField label="Logo or image" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`experiences/${form.slug}`} />
+      <Field label="Link" error={errors.link_url} hint="Optional: the organisation's website."><input type="url" value={form.link_url || ''} onChange={event => set('link_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.link_url} /></Field>
+    </section>
+  </>,
+  Preview: ({ form }) => <div className="adm-preview-card">
+    <div className="adm-preview-media">{form.logo_url ? <SiteImg src={form.logo_url} alt="" /> : <span>{initialsOf(form.organisation || form.title)}</span>}<i>{form.category}</i></div>
+    <div className="adm-preview-body"><small>{form.organisation || 'Organisation'}</small><b>{form.title || 'Untitled role'}</b><p>{form.description || 'Description appears here.'}</p></div>
+    <div className="adm-preview-foot"><span className={`adm-price ${form.is_current ? 'is-free' : 'is-soon'}`}>{form.period || (form.is_current ? 'Current' : 'Period')}</span></div>
+  </div>,
+  row: {
+    thumb: row => ({ img: row.logo_url, text: row.organisation || row.title }),
+    sub: row => row.organisation || row.slug,
+    group: row => row.category,
+    price: row => ({ kind: row.is_current ? 'free' : 'soon', label: row.period || (row.is_current ? 'Current' : '—') }),
+  },
+  search: row => `${row.title} ${row.slug} ${row.organisation} ${row.category} ${(row.skills || []).join(' ')}`,
+  publicPath: () => '/experience',
+};
+
+const achievements = {
+  key: 'achievements', site: 'portfolio', table: 'achievements', label: 'Achievements', singular: 'achievement', titleKey: 'title',
+  groupHeader: 'Category', priceHeader: 'Year',
+  columns: ['title', 'slug', 'organisation', 'category', 'year', 'description', 'cover_url', 'link_url', 'featured', 'status', 'sort_order'],
+  blank: () => ({ title: '', slug: '', organisation: '', category: 'Academic', year: '', description: '', cover_url: '', link_url: '', featured: false, status: 'draft', sort_order: 0 }),
+  loadContext: async () => ({ categories: await distinct('achievements', 'category', ACHIEVEMENT_CATEGORIES) }),
+  validate: form => {
+    const errors = linkCheck(commonChecks(form, 'title'), 'link_url', form.link_url);
+    if (form.year.trim() && !/^\d{4}$/.test(form.year.trim())) errors.year = 'Use a four-digit year, or leave it empty.';
+    return errors;
+  },
+  toPayload: form => ({
+    ...commonPayload(form, 'title'), organisation: form.organisation.trim(), category: form.category.trim() || 'Academic',
+    year: form.year.trim(), description: form.description.trim(), cover_url: nil(form.cover_url), link_url: nil(form.link_url),
+  }),
+  Form: ({ form, set, errors, ctx, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Details</h2>
+      <TitleSlug label="Title" placeholder="e.g. Dean's List" titleKey="title" prefix="ID: " {...{ form, errors, setTitle, setSlug }} />
+      <Field label="Awarded by" hint="Organisation, school or context."><input value={form.organisation} onChange={event => set('organisation', event.target.value)} placeholder="e.g. Multimedia University" /></Field>
+      <div className="adm-two">
+        <CreatableSelect label="Category" value={form.category} options={asOptions([...new Set([...(ctx.categories || ACHIEVEMENT_CATEGORIES), form.category].filter(Boolean))])} onChange={value => set('category', value)} onCreate={keepNew} hint="A filter on the Work page." />
+        <Field label="Year" error={errors.year} hint="Optional."><input inputMode="numeric" value={form.year} onChange={event => set('year', event.target.value)} placeholder="2026" maxLength={4} aria-invalid={!!errors.year} /></Field>
+      </div>
+      <Field label="Short description" hint={`${form.description.length}/240 · shown on the card`}><textarea rows={3} value={form.description} onChange={event => set('description', event.target.value)} maxLength={240} /></Field>
+    </section>
+    <section className="adm-card">
+      <h2>Image & link</h2>
+      <UploadField label="Image (certificate, photo…)" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`achievements/${form.slug}`} />
+      <Field label="Link" error={errors.link_url} hint="Optional: a post or page about it."><input type="url" value={form.link_url || ''} onChange={event => set('link_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.link_url} /></Field>
+    </section>
+  </>,
+  Preview: ({ form }) => <div className="adm-preview-card">
+    <div className="adm-preview-media">{form.cover_url ? <SiteImg src={form.cover_url} alt="" /> : <span>{form.year || initialsOf(form.title)}</span>}<i>{form.category}</i></div>
+    <div className="adm-preview-body"><small>{form.organisation || 'Awarded by'}</small><b>{form.title || 'Untitled achievement'}</b><p>{form.description || 'Description appears here.'}</p></div>
+  </div>,
+  row: {
+    thumb: row => ({ img: row.cover_url, text: row.title }),
+    sub: row => row.organisation || row.slug,
+    group: row => row.category,
+    price: row => ({ kind: 'soon', label: row.year || '—' }),
+  },
+  search: row => `${row.title} ${row.slug} ${row.organisation} ${row.category} ${row.year}`,
+  publicPath: () => '/achievements',
+};
+
+// ---------------------------------------------------------------------------
+// Portfolio About page: one row per section. The kind decides which fields show.
+// ---------------------------------------------------------------------------
+const ABOUT_KINDS = {
+  hero: { label: 'Hero', hint: 'The top of the page: title, one paragraph and up to four stats.', body: 'Intro paragraph', itemsLabel: 'Stats',
+    fields: [['title', 'Value', '12+'], ['meta', 'Label', 'Ventures explored']], add: 'Add stat', max: 4 },
+  text: { label: 'Text', hint: 'A heading and a few paragraphs.', body: 'Paragraphs', bodyHint: 'Leave a blank line between paragraphs.', fields: null },
+  facts: { label: 'Facts', hint: 'Short label and value rows, e.g. Based in — Cyberjaya.', body: 'Intro (optional)', itemsLabel: 'Facts',
+    fields: [['title', 'Label', 'Based in'], ['text', 'Value', 'Cyberjaya, Selangor, Malaysia']], add: 'Add fact' },
+  timeline: { label: 'Timeline', hint: 'Dated steps: education, roles, milestones.', body: 'Intro (optional)', itemsLabel: 'Steps',
+    fields: [['meta', 'Period', '2024 — Present'], ['title', 'Title', 'Multimedia University (MMU)'], ['subtitle', 'Subtitle', 'Bachelor of Information Technology'], ['text', 'Description', '', true]], add: 'Add step' },
+  list: { label: 'List', hint: 'Numbered points with a short description: skills areas, principles…', body: 'Intro (optional)', itemsLabel: 'Points',
+    fields: [['title', 'Title', 'Clarity over complexity'], ['text', 'Description', '', true]], add: 'Add point' },
+};
+
+// Repeatable rows for a section's items, with move and remove.
+function ItemsField({ kind, config: given, value, onChange }) {
+  const config = given || ABOUT_KINDS[kind];
+  if (!config?.fields) return null;
+  const update = (index, key, text) => onChange(value.map((item, i) => (i === index ? { ...item, [key]: text } : item)));
+  const move = (index, step) => { const next = [...value]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); onChange(next); };
+  const full = config.max && value.length >= config.max;
+  return <div className="adm-items">
+    <div className="adm-items-head"><span>{config.itemsLabel}</span><small>{value.length}{config.max ? ` of ${config.max}` : ''}</small></div>
+    {value.map((item, index) => <div className="adm-item" key={index}>
+      <div className="adm-item-bar">
+        <b>{String(index + 1).padStart(2, '0')}</b>
+        <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move up">↑</button>
+        <button type="button" onClick={() => move(index, 1)} disabled={index === value.length - 1} aria-label="Move down">↓</button>
+        <button type="button" onClick={() => onChange(value.filter((_, i) => i !== index))} aria-label="Remove">Remove</button>
+      </div>
+      <div className={config.fields.length > 2 ? 'adm-item-fields is-wide' : 'adm-item-fields'}>
+        {config.fields.map(([key, label, placeholder, long]) => <Field key={key} label={label} className={long ? 'adm-item-long' : ''}>
+          {long ? <textarea rows={2} value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />
+            : <input value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />}
+        </Field>)}
+      </div>
+    </div>)}
+    <button className="button button-secondary adm-items-add" type="button" disabled={full} onClick={() => onChange([...value, {}])}>+ {config.add}</button>
+  </div>;
+}
+
+const cleanItems = (kind, items) => {
+  const keys = ABOUT_KINDS[kind]?.fields?.map(([key]) => key) || [];
+  return items.map(item => Object.fromEntries(keys.map(key => [key, String(item[key] || '').trim()]).filter(([, v]) => v))).filter(item => item.title || item.text);
+};
+
+const about = {
+  key: 'about', site: 'portfolio', table: 'about_sections', label: 'About page', singular: 'section', titleKey: 'title',
+  groupHeader: 'Kind', priceHeader: 'Items',
+  columns: ['title', 'slug', 'kind', 'eyebrow', 'body', 'items', 'featured', 'status', 'sort_order'],
+  blank: () => ({ title: '', slug: '', kind: 'text', eyebrow: '', body: '', items: [], featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ items: Array.isArray(row?.items) ? row.items : [] }),
+  validate: form => {
+    const errors = commonChecks(form, 'title');
+    if (ABOUT_KINDS[form.kind]?.fields && form.kind !== 'hero' && !cleanItems(form.kind, form.items).length) errors.items = 'Add at least one item.';
+    return errors;
+  },
+  toPayload: form => ({
+    title: form.title.trim(), slug: form.slug.trim(), kind: form.kind, eyebrow: form.eyebrow.trim(), body: form.body.trim(),
+    items: cleanItems(form.kind, form.items), featured: Boolean(form.featured), status: form.status, sort_order: int(form.sort_order) || 0,
+  }),
+  Form: ({ form, set, errors, setTitle, setSlug }) => {
+    const config = ABOUT_KINDS[form.kind] || ABOUT_KINDS.text;
+    return <>
+      <section className="adm-card">
+        <h2>Section</h2>
+        <Segmented label="Kind" value={form.kind} onChange={value => set('kind', value)} options={Object.entries(ABOUT_KINDS).map(([value, k]) => [value, k.label])} />
+        <p className="adm-note">{config.hint}</p>
+        <Field label="Small label" hint="Shown above the title and as the section's tab, e.g. Journey."><input value={form.eyebrow} onChange={event => set('eyebrow', event.target.value)} placeholder="e.g. Journey" maxLength={40} /></Field>
+        <TitleSlug label="Title" placeholder="e.g. An unconventional path into *technology.*" titleKey="title" prefix="#" {...{ form, errors, setTitle, setSlug }} />
+        <p className="adm-note">Wrap words in *asterisks* for the italic accent.</p>
+        <Field label={config.body} hint={config.bodyHint}><textarea rows={form.kind === 'text' ? 8 : 3} value={form.body} onChange={event => set('body', event.target.value)} /></Field>
+      </section>
+      {config.fields && <section className="adm-card">
+        <h2>{config.itemsLabel}</h2>
+        {errors.items && <p className="adm-error" role="alert">{errors.items}</p>}
+        <ItemsField kind={form.kind} value={form.items} onChange={value => set('items', value)} />
+      </section>}
+    </>;
+  },
+  Preview: ({ form }) => <div className="adm-preview-card">
+    <div className="adm-preview-body"><small>{form.eyebrow || 'Label'}</small><b>{(form.title || 'Untitled section').replace(/\*/g, '')}</b><p>{form.body.split(/\n\s*\n/)[0] || `${cleanItems(form.kind, form.items).length} items`}</p></div>
+    <div className="adm-preview-foot"><span className="adm-price is-soon">{ABOUT_KINDS[form.kind]?.label}</span></div>
+  </div>,
+  row: {
+    thumb: row => ({ text: row.eyebrow || row.title }),
+    sub: row => `#${row.slug}${row.eyebrow ? ` · ${row.eyebrow}` : ''}`,
+    group: row => ABOUT_KINDS[row.kind]?.label || row.kind,
+    price: row => ({ kind: 'soon', label: ABOUT_KINDS[row.kind]?.fields ? String((row.items || []).length) : '—' }),
+  },
+  search: row => `${row.title} ${row.slug} ${row.eyebrow} ${row.kind} ${row.body}`,
+  publicPath: row => `/about#${row.slug}`,
+};
+
+// ---------------------------------------------------------------------------
+// Portfolio resume builder. Contact details and summary are typed in; experience, projects,
+// achievements and skills are picked from the site's own content. The featured published resume is shown at /resume.
+// ---------------------------------------------------------------------------
+const EDUCATION_CONFIG = { itemsLabel: 'Education', add: 'Add education',
+  fields: [['meta', 'Period', '2024 — Present'], ['title', 'Qualification', 'Bachelor of Information Technology'], ['subtitle', 'Institution', 'Multimedia University (MMU)'], ['text', 'Details (one per line)', "Dean's List", true]] };
+const ADDITIONAL_CONFIG = { itemsLabel: 'Rows', add: 'Add row',
+  fields: [['title', 'Label', 'Languages'], ['text', 'Value', 'Malay (native), English']] };
+
+// Picks items from a table in a chosen order. With bullets, each picked item gets its own resume bullet points.
+function PickField({ label, hint, options, value, onChange, bullets = false }) {
+  const byKey = new Map(options.map(option => [option.slug, option]));
+  const picked = value.map(entry => (typeof entry === 'string' ? { slug: entry } : entry));
+  const emit = next => onChange(bullets ? next : next.map(entry => entry.slug));
+  const move = (index, step) => { const next = [...picked]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); emit(next); };
+  const remaining = options.filter(option => !picked.some(entry => entry.slug === option.slug));
+  return <div className="adm-items">
+    <div className="adm-items-head"><span>{label}</span><small>{picked.length} picked</small></div>
+    {hint && <p className="adm-hint">{hint}</p>}
+    {picked.map((entry, index) => {
+      const option = byKey.get(entry.slug);
+      return <div className="adm-item" key={entry.slug}>
+        <div className="adm-item-bar">
+          <b>{String(index + 1).padStart(2, '0')}</b>
+          <span className="adm-pick-name">{option ? option.label : `${entry.slug} (not found)`}{option?.draft && <em> · draft, hidden on the site</em>}</span>
+          <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move up">↑</button>
+          <button type="button" onClick={() => move(index, 1)} disabled={index === picked.length - 1} aria-label="Move down">↓</button>
+          <button type="button" onClick={() => emit(picked.filter((_, i) => i !== index))} aria-label="Remove">Remove</button>
+        </div>
+        {option?.sub && <small className="adm-pick-sub">{option.sub}</small>}
+        {bullets && <LinesField label="Bullet points for this resume" value={entry.bullets || []} onChange={lines => emit(picked.map((e, i) => (i === index ? { ...e, bullets: lines } : e)))}
+          placeholder={option?.description || 'What you did and achieved, one point per line.'} hint="One point per line. Empty: the short description is used." />}
+      </div>;
+    })}
+    {remaining.length > 0 && <select className="adm-pick-add" value="" onChange={event => { if (event.target.value) emit([...picked, bullets ? { slug: event.target.value, bullets: [] } : { slug: event.target.value }]); }}>
+      <option value="">+ Add {label.toLowerCase()}…</option>
+      {remaining.map(option => <option key={option.slug} value={option.slug}>{option.label}{option.draft ? ' (draft)' : ''}</option>)}
+    </select>}
+  </div>;
+}
+
+// Skills as toggles, grouped by category like the resume shows them.
+function SkillPicker({ options, value, onChange }) {
+  const groups = new Map();
+  for (const option of options) groups.set(option.group, [...(groups.get(option.group) || []), option]);
+  const toggle = slug => onChange(value.includes(slug) ? value.filter(s => s !== slug) : [...value, slug]);
+  return <div className="adm-items">
+    <div className="adm-items-head"><span>Skills</span><small>{value.length} picked</small></div>
+    <p className="adm-hint">Click to add or remove. The resume groups them by category.</p>
+    {[...groups].map(([group, list]) => <div className="adm-skill-group" key={group}>
+      <small>{group}</small>
+      <div>{list.map(option => <button type="button" key={option.slug} className={value.includes(option.slug) ? 'is-on' : ''} aria-pressed={value.includes(option.slug)} onClick={() => toggle(option.slug)}>{option.label}</button>)}</div>
+    </div>)}
+  </div>;
+}
+
+async function resumeOptions() {
+  const [exp, proj, ach, skill] = await Promise.all([
+    supabase.from('experiences').select('slug,title,organisation,period,description,status').order('sort_order'),
+    supabase.from('projects').select('slug,name,category,description,status').order('sort_order'),
+    supabase.from('achievements').select('slug,title,organisation,year,status').order('sort_order'),
+    supabase.from('skills').select('slug,name,primary_category,status').order('primary_category').order('sort_order'),
+  ]);
+  const draft = row => row.status !== 'published';
+  return {
+    experiences: (exp.data || []).map(r => ({ slug: r.slug, label: `${r.title} — ${r.organisation}`, sub: r.period, description: r.description, draft: draft(r) })),
+    projects: (proj.data || []).map(r => ({ slug: r.slug, label: r.name, sub: r.category, description: r.description, draft: draft(r) })),
+    achievements: (ach.data || []).map(r => ({ slug: r.slug, label: `${r.title} — ${r.organisation}${r.year ? `, ${r.year}` : ''}`, draft: draft(r) })),
+    skills: (skill.data || []).map(r => ({ slug: r.slug, label: r.name, group: r.primary_category, draft: draft(r) })),
+  };
+}
+
+const cleanEntries = list => list.map(entry => ({ slug: entry.slug, bullets: (entry.bullets || []).map(b => b.trim()).filter(Boolean) }));
+const cleanRows = (config, list) => {
+  const keys = config.fields.map(([key]) => key);
+  return list.map(item => Object.fromEntries(keys.map(key => [key, String(item[key] || '').trim()]).filter(([, v]) => v))).filter(item => item.title || item.text);
+};
+
+const resumes = {
+  key: 'resumes', site: 'portfolio', table: 'resumes', label: 'Resume', singular: 'resume', titleKey: 'title',
+  groupHeader: 'Contents', priceHeader: 'Shown',
+  columns: ['title', 'slug', 'full_name', 'headline', 'location', 'email', 'phone', 'website', 'linkedin', 'github', 'summary', 'experiences', 'projects', 'achievements', 'skills', 'education', 'additional', 'pdf_url', 'featured', 'status', 'sort_order'],
+  blank: () => ({ title: '', slug: '', full_name: '', headline: '', location: '', email: '', phone: '', website: '', linkedin: '', github: '', summary: '',
+    experiences: [], projects: [], achievements: [], skills: [], education: [], additional: [], pdf_url: '', featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({
+    experiences: Array.isArray(row?.experiences) ? row.experiences : [], projects: Array.isArray(row?.projects) ? row.projects : [],
+    education: Array.isArray(row?.education) ? row.education : [], additional: Array.isArray(row?.additional) ? row.additional : [],
+  }),
+  loadContext: resumeOptions,
+  validate: form => {
+    const errors = commonChecks(form, 'title');
+    if (!form.full_name.trim()) errors.full_name = 'Add the name shown on the resume.';
+    for (const key of ['website', 'linkedin', 'github']) linkCheck(errors, key, form[key]);
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Check the email address.';
+    return errors;
+  },
+  toPayload: form => ({
+    ...commonPayload(form, 'title'), full_name: form.full_name.trim(), headline: form.headline.trim(), location: form.location.trim(),
+    email: form.email.trim(), phone: form.phone.trim(), website: nil(form.website), linkedin: nil(form.linkedin), github: nil(form.github),
+    summary: form.summary.trim(), experiences: cleanEntries(form.experiences), projects: cleanEntries(form.projects),
+    achievements: form.achievements, skills: form.skills, education: cleanRows(EDUCATION_CONFIG, form.education),
+    additional: cleanRows(ADDITIONAL_CONFIG, form.additional), pdf_url: nil(form.pdf_url),
+  }),
+  Form: ({ form, set, errors, ctx, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Resume</h2>
+      <p className="adm-note">Fill in the details, then pick what to include from your projects, experience, achievements and skills. Switch on <b>Featured</b> (right) to show this resume at /resume; if several are featured, the one with the lowest position wins.</p>
+      <TitleSlug label="Name of this resume" placeholder="e.g. Software Developer — October 2026" titleKey="title" prefix="ID: " {...{ form, errors, setTitle, setSlug }} />
+    </section>
+    <section className="adm-card">
+      <h2>Header</h2>
+      <Field label="Full name" error={errors.full_name}><input value={form.full_name} onChange={event => set('full_name', event.target.value)} placeholder="Muhammad Yusuf Aiman bin Mohamad Salleh" aria-invalid={!!errors.full_name} /></Field>
+      <Field label="Headline" hint="The line under your name."><input value={form.headline} onChange={event => set('headline', event.target.value)} placeholder="Full-Stack Developer · Software Engineer" /></Field>
+      <div className="adm-two">
+        <Field label="Location"><input value={form.location} onChange={event => set('location', event.target.value)} placeholder="Cyberjaya, Selangor, Malaysia" /></Field>
+        <Field label="Email" error={errors.email}><input type="email" value={form.email} onChange={event => set('email', event.target.value)} aria-invalid={!!errors.email} /></Field>
+      </div>
+      <div className="adm-two">
+        <Field label="Phone" hint="Optional. Shown publicly."><input type="tel" value={form.phone} onChange={event => set('phone', event.target.value)} /></Field>
+        <Field label="Website" error={errors.website}><input type="url" value={form.website || ''} onChange={event => set('website', event.target.value)} placeholder="https://yusufaiman.me" aria-invalid={!!errors.website} /></Field>
+      </div>
+      <div className="adm-two">
+        <Field label="LinkedIn" error={errors.linkedin}><input type="url" value={form.linkedin || ''} onChange={event => set('linkedin', event.target.value)} placeholder="https://www.linkedin.com/in/…" aria-invalid={!!errors.linkedin} /></Field>
+        <Field label="GitHub" error={errors.github}><input type="url" value={form.github || ''} onChange={event => set('github', event.target.value)} placeholder="https://github.com/…" aria-invalid={!!errors.github} /></Field>
+      </div>
+      <Field label="Summary" hint={`${form.summary.length} characters · 3–5 sentences reads best`}><textarea rows={5} value={form.summary} onChange={event => set('summary', event.target.value)} /></Field>
+    </section>
+    <section className="adm-card">
+      <h2>Experience</h2>
+      <PickField label="Experience" bullets options={ctx.experiences || []} value={form.experiences} onChange={value => set('experiences', value)} hint="From Portfolio → Experience. Add bullet points written for this resume." />
+    </section>
+    <section className="adm-card">
+      <h2>Projects</h2>
+      <PickField label="Projects" bullets options={ctx.projects || []} value={form.projects} onChange={value => set('projects', value)} hint="From Portfolio → Projects. Each links to its case study on the site." />
+    </section>
+    <section className="adm-card">
+      <h2>Education</h2>
+      <ItemsField config={EDUCATION_CONFIG} value={form.education} onChange={value => set('education', value)} />
+    </section>
+    <section className="adm-card">
+      <h2>Skills</h2>
+      <SkillPicker options={ctx.skills || []} value={form.skills} onChange={value => set('skills', value)} />
+    </section>
+    <section className="adm-card">
+      <h2>Achievements</h2>
+      <PickField label="Achievements" options={ctx.achievements || []} value={form.achievements} onChange={value => set('achievements', value)} hint="From Portfolio → Achievements." />
+    </section>
+    <section className="adm-card">
+      <h2>Additional</h2>
+      <ItemsField config={ADDITIONAL_CONFIG} value={form.additional} onChange={value => set('additional', value)} />
+    </section>
+    <section className="adm-card">
+      <h2>PDF</h2>
+      <UploadField label="Your own PDF (optional)" bucket="downloads" kind="file" value={form.pdf_url} onChange={value => set('pdf_url', value)} folder={`resumes/${form.slug}`} />
+      <p className="adm-note">Leave empty and the Download button saves the page itself as a clean A4 PDF.</p>
+    </section>
+  </>,
+  Preview: ({ form }) => <div className="adm-preview-card">
+    <div className="adm-preview-body"><small>{form.headline || 'Headline'}</small><b>{form.full_name || 'Your name'}</b><p>{form.summary || 'Summary appears here.'}</p></div>
+    <div className="adm-preview-foot"><span className="adm-price is-soon">{form.experiences.length} roles · {form.projects.length} projects · {form.skills.length} skills</span></div>
+  </div>,
+  row: {
+    thumb: row => ({ text: row.full_name || row.title }),
+    sub: row => row.headline || row.slug,
+    group: row => `${(row.experiences || []).length} roles · ${(row.projects || []).length} projects`,
+    price: row => ({ kind: row.featured && row.status === 'published' ? 'free' : 'soon', label: row.featured && row.status === 'published' ? 'On /resume' : '—' }),
+  },
+  search: row => `${row.title} ${row.slug} ${row.full_name} ${row.headline}`,
+  publicPath: () => '/resume',
+};
+
 export const GROUPS = [
   { key: 'hub', label: 'Hub', entities: ['resources', 'courses', 'apps', 'services'] },
-  { key: 'portfolio', label: 'Portfolio', entities: ['projects', 'skills', 'updates'] },
+  { key: 'portfolio', label: 'Portfolio', entities: ['projects', 'experiences', 'skills', 'achievements', 'about', 'resumes', 'updates'] },
 ];
 
-export const ENTITIES = { resources, courses, apps, services, projects, skills, updates };
+export const ENTITIES = { resources, courses, apps, services, projects, experiences, skills, achievements, about, resumes, updates };

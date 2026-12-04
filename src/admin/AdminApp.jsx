@@ -1,5 +1,5 @@
 // Admin for Yusuf Aiman (admin.yusufaiman.me): sign in, then manage the hub (resources, courses, apps, services)
-// and the portfolio (projects, skills, updates).
+// and the portfolio (projects, experience, skills, achievements, updates).
 // Security lives in Supabase RLS: only users in admin_users can write. This UI only reflects it.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
