@@ -56,8 +56,12 @@ Admin emails stay out of migrations, because migrations are committed.
 | `/:section` | List: search, status filter (All / Published / Drafts; `?status=draft` preselects it), rows with thumbnail, group, price, status and updated date. Row actions: open, duplicate (as a draft), delete. |
 | `/:section/new` | Editor for a new item |
 | `/:section/:id` | Editor for an existing item |
+| `/social` | Social posts: Upcoming / Published / Drafts / Failed, with each account's result. Row actions: post now, retry failed, duplicate, delete. |
+| `/social/new`, `/social/:id` | Composer: pick accounts, write once (optionally per account), media, platform checks and previews, then Schedule / Post now / Save draft. Once something has gone out, the post is read-only and shows links to the live posts. |
+| `/social/calendar` | Month calendar (agenda list on phones). Drag a post to another day to move it. |
+| `/social/accounts` | Connect, reconnect and disconnect accounts; shows when a sign-in needs renewing. |
 
-**Top bar**: row 1 holds the brand, links to both live sites, the theme toggle and the account menu (email, Sign out). Row 2 lists every section, grouped under Hub and Portfolio, with Dashboard first; the active section is underlined. On a phone, row 2 scrolls sideways.
+**Top bar**: row 1 holds the brand, links to both live sites, the theme toggle and the account menu (email, Sign out). Row 2 lists every section, grouped under Hub and Portfolio, with Dashboard and Social first; the active section is underlined. On a phone, row 2 scrolls sideways.
 
 **Dashboard** shows real data only: `dashboard_stats(days)` over `site_events`, plus the content tables.
 - **Period:** 7, 30 or 90 days, compared with the period before.
@@ -136,6 +140,8 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `src/lib/sites.jsx` | `SITES`, `siteAsset`, `siteLink`, `SiteImg`: resolve a site-relative path such as `/assets/x.png` against the right site |
 | `src/styles/site.css` | A copy of the hub's `styles.css`, so previews look like the real cards. Re-copy it when the hub's card styles change. |
 | `src/admin/admin.css` | Admin-only styles |
+| `src/admin/social/` | Social section: `Social.jsx` (posts, calendar, accounts), `Composer.jsx`, `platforms.jsx` (limits, checks, brand marks), `data.js` (queries, uploads), `social.css` |
+| `supabase/functions/` | Edge Functions for social posting: `social-connect` (sign-in URL), `social-callback` (OAuth return), `social-publish` (posts due items; called by pg_cron). Shared code in `_shared/`. |
 
 ## Database
 
@@ -153,8 +159,9 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000400_project_details.sql` | `projects.details` (jsonb): everything on a project's page beyond the card |
 | `20261205000500_hub_events.sql` | `hub_events`: downloads, buy clicks, app opens and enquiries recorded by the hub (`src/lib/track.js`). Anyone can insert (only those columns; no personal data); only admins can read or delete. Pushed 2026-12-04; renamed by the next migration. |
 | `20261205000600_site_events.sql` | `hub_events` → `site_events` for both sites: adds `site`, `session_id`, `referrer` and `device`, plus page views and portfolio events. Also adds `dashboard_stats(days)`, which does every dashboard count in the database (security invoker, so RLS applies: admins only). |
+| `20261205000700_social.sql` | Social posting: `social_accounts`, `social_tokens` and `social_oauth_states` (no grants to anon/authenticated: Edge Functions only), `social_posts`, `social_post_targets`, the `social_claim_targets` work queue, the public `social` bucket (admin writes), and two pg_cron jobs (publish check every minute; token refresh daily). Pushed and functions deployed 2026-12-04. Setup: `docs/social-setup.md`. |
 
-All twelve are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
+All thirteen are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
 - `supabase/seed-experiences-achievements.sql`: `node --experimental-strip-types scripts/generate-work-seed.mjs`
 - `supabase/seed-about.sql`: `node --experimental-strip-types scripts/generate-about-seed.mjs`

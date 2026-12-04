@@ -449,6 +449,14 @@
     }
   },
 
+  // Social Edge Functions check the caller themselves (admin JWT, cron secret, or OAuth state),
+  // so the gateway JWT check is off. See supabase/functions/*/index.ts.
+  "functions": {
+    "social-connect": { "verify_jwt": false },
+    "social-callback": { "verify_jwt": false },
+    "social-publish": { "verify_jwt": false }
+  },
+
   "edge_runtime": {
     "enabled": true,
     // Supported request policies: `oneshot`, `per_worker`.

@@ -8,10 +8,11 @@ import { ENTITIES, GROUPS } from './entities';
 import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
 import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
 import Dashboard from './Dashboard';
+import Social from './social/Social';
 import './admin.css';
 
 // ---------------------------------------------------------------------------
-// Tiny router: / (dashboard), /<section> and /<section>/<id | new>
+// Tiny router: / (dashboard), /<section>, /<section>/<id | new>, and /social/... (see social/Social.jsx)
 // ---------------------------------------------------------------------------
 let leaveGuard = null; // set by the editor while it has unsaved changes
 
@@ -147,6 +148,7 @@ function AdminShell({ session, entityKey, children }) {
       <div className="adm-container">
         <nav className="adm-nav" aria-label="Sections" ref={navRef}>
           <Link to="/" className={entityKey === 'dashboard' ? 'active' : ''} aria-current={entityKey === 'dashboard' ? 'page' : undefined}><Icon name="grid" /> Dashboard</Link>
+          <Link to="/social" className={entityKey === 'social' ? 'active' : ''} aria-current={entityKey === 'social' ? 'page' : undefined}><Icon name="share" /> Social</Link>
           {GROUPS.map(group => <div className="adm-nav-group" role="group" aria-label={group.label} key={group.key}>
             <span className="adm-nav-label" aria-hidden="true">{group.label}</span>
             {group.entities.map(key => ENTITIES[key]).map(entity => <Link key={entity.key} to={`/${entity.key}`} className={entityKey === entity.key ? 'active' : ''} aria-current={entityKey === entity.key ? 'page' : undefined}>{entity.label}</Link>)}
@@ -408,8 +410,9 @@ export default function AdminApp() {
 
   const [section = 'dashboard', id] = path.split('/').filter(Boolean);
   const isDashboard = section === 'dashboard';
+  const isSocial = section === 'social';
   const entity = ENTITIES[section];
-  useEffect(() => { if (!entity && !isDashboard && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, auth.status]);
+  useEffect(() => { if (!entity && !isDashboard && !isSocial && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSocial, auth.status]);
 
   if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
   if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
@@ -417,6 +420,9 @@ export default function AdminApp() {
   if (auth.status === 'error') return <Notice title="Something went wrong." text={auth.error}><button className="button button-primary adm-block" type="button" onClick={() => window.location.reload()}>Reload</button></Notice>;
   if (auth.status === 'not-admin') return <Notice title="No admin access." text={`${auth.session.user.email} is signed in but is not an admin.`}><button className="button button-primary adm-block" type="button" onClick={() => supabase.auth.signOut()}>Sign out</button></Notice>;
   if (isDashboard) return <AdminShell session={auth.session} entityKey="dashboard"><Dashboard Link={Link} /></AdminShell>;
+  if (isSocial) {
+    return <AdminShell session={auth.session} entityKey="social"><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
+  }
   if (!entity) return null;
 
   return <AdminShell session={auth.session} entityKey={entity.key}>
