@@ -17,6 +17,7 @@ import { CommandPalette, NAV, Notifications } from './chrome';
 import { SEO_BLANK, seoColumns, seoPayload, itemScore, SeoCard, ContentCard, FaqCard } from './ItemSeo.jsx';
 import { ScoreBadge } from './SeoUi';
 import { requestHubRebuild } from './deploy';
+import { InstallButton } from './install.jsx';
 import './admin.css';
 
 // ---------------------------------------------------------------------------
@@ -210,6 +211,7 @@ function AdminShell({ session, entityKey, children }) {
           {Object.entries(SITES).filter(([, site]) => site.url).map(([key, site]) => <li key={key}>
             <a href={site.url} target="_blank" rel="noopener noreferrer" data-tip={tip(`Open ${site.label}`)} aria-label={tip(`Open ${site.label}`)}><Icon name="globe" /><span>{site.label}</span><Icon name="external" /></a>
           </li>)}
+          <InstallButton tip={tip} />
         </ul>
         <div className="adm-side-user">
           <AccountMenu email={email} />

@@ -18,7 +18,7 @@
 .adm-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; }
 .adm-head .button .icon { width:16px; }
 .adm-head .button:hover .icon { transform:none; }
-.adm-head-actions { display:flex; gap:8px; }
+.adm-head-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .adm-back { display:inline-block; margin-bottom:8px; color:var(--fg-3); font-family:var(--font-mono); font-size:11px; letter-spacing:.04em; text-transform:uppercase; }
 .adm-back:hover { color:var(--fg); }
 .adm-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
@@ -678,3 +678,29 @@
 .adm-size-check.is-good .icon { color:#16a34a; }
 .adm-size-check.is-warn { color:#b45309; }
 :root[data-theme='dark'] .adm-size-check.is-warn { color:#fbbf24; }
+
+/* Install app (install.jsx): a sidebar button styled like the site links above it. */
+.adm-side-foot ul .adm-install { display:flex; align-items:center; gap:11px; width:100%; min-height:34px; padding:0 10px; border:0; border-radius:var(--r-sm); background:none; color:var(--fg-2); font:inherit; font-size:13.5px; font-weight:500; text-align:left; white-space:nowrap; cursor:pointer; transition:background var(--t-fast) ease, color var(--t-fast) ease; }
+.adm-side-foot ul .adm-install:hover { background:var(--muted-bg); color:var(--fg); }
+.adm-side-foot ul .adm-install .icon { color:var(--fg-3); }
+.adm-side-foot ul .adm-install:hover .icon { color:var(--fg); }
+.adm-side-foot ul .adm-install:focus-visible { outline:2px solid var(--fg); outline-offset:-2px; }
+@media (min-width:1024px) {
+  .adm-shell.is-collapsed .adm-side-foot ul .adm-install { justify-content:center; width:44px; min-height:40px; margin:0 auto; padding:0; }
+  .adm-shell.is-collapsed .adm-side-foot ul .adm-install span { display:none; }
+}
+.adm-install-help h2 { margin:0 0 12px; font-size:18px; }
+.adm-install-help ol { display:grid; gap:8px; margin:0 0 12px; padding-left:20px; font-size:14px; line-height:1.5; }
+.adm-install-help p { margin:0 0 18px; color:var(--fg-3); font-size:13px; }
+
+/* Installed app on phones with a notch or home bar: keep bars and the menu clear of them. */
+.adm-savebar { padding-bottom:env(safe-area-inset-bottom); }
+.adm-toasts { bottom:calc(88px + env(safe-area-inset-bottom)); }
+.adm-side-foot { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
+@media (max-width:640px) {
+  .adm-head-actions .button { flex:1 1 auto; justify-content:center; }
+}
+@media (max-width:640px) {
+  .dash-devices { min-width:0; }
+  .dash-device-list { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; }
+}
