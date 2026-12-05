@@ -60,6 +60,8 @@ Admin emails stay out of migrations, because migrations are committed.
 | `/social/new`, `/social/:id` | Composer: accounts grouped by brand (a toggle per platform, platform quick-picks, saved selections), one text with optional per-account text, emoji and saved hashtag sets, a Threads thread (extra parts posted as replies; "Split" cuts long text), media with video covers, per-platform settings (YouTube title/tags/category, Instagram collaborators, TikTok privacy and disclosures, LinkedIn visibility, Facebook link), private labels, feed-style previews per account, checks, and a sticky bar with Save draft / Post now / Schedule (Ctrl/⌘+S saves a draft). Once something has gone out, the post is read-only and shows links to the live posts. |
 | `/social/calendar` | Month calendar (agenda list on phones) with thumbnails, a state legend and platform / label filters. Drag a post to another day to move it. |
 | `/social/accounts` | Connect, reconnect and disconnect accounts; shows when a sign-in needs renewing. |
+| `/blog` | Articles for yusufaiman.me/blog: All / Live / Scheduled / Drafts, search, an SEO score per article. Row actions: open on the site, delete. |
+| `/blog/new`, `/blog/:id` | Article editor (see Blog editor below). |
 
 **Sidebar** (`AdminShell` in `src/admin/AdminApp.jsx`): sections grouped as Overview (Dashboard), Social (Posts, Calendar, Accounts), Hub and Portfolio, each with an icon; the active one is filled. At the bottom: links to both live sites, the account menu (email, Sign out) and the theme toggle. The panel button in the top bar collapses it to an icon rail (labels show on hover; remembered in this browser). Under 1024px the same button opens it as a drawer.
 
@@ -114,6 +116,27 @@ Admin emails stay out of migrations, because migrations are committed.
 
 The portfolio reads published projects, experience, skills, achievements and About sections server-side and refreshes every 60 seconds, so edits appear within about a minute (see `WEBSITE-YUSUF-AIMAN/docs/content-from-supabase.md`). Case-study pages stay in the portfolio's code. `details_available` only tells the site whether to link to one. The portfolio has no updates page yet, so updates have no "View live" link.
 
+## Blog editor
+
+The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipTap is large. Articles are stored as Markdown in `blog_posts`, and the portfolio shows them at `/blog/<slug>`.
+
+- **Writing** (`RichEditor.jsx`, TipTap): a Notion-style page with a cover, title, summary and body.
+  - Type **/** for blocks: text, heading, subheading, lists, quote, callout, code, divider, image, product, FAQ section.
+  - Select text for bold, italic, strike, code, link (Ctrl/⌘ K), H2, H3 or quote.
+  - Drop or paste images; they upload to `covers/blog/<slug>/`. Click an image to edit its alt text.
+- **Custom blocks** (`extensions.jsx`), saved in the Markdown as:
+  - `:::product {type="course" slug="x"} :::`: a card for a hub resource, course, app or service;
+  - `:::callout {type="tip"}` … `:::`: a tip, note or warning.
+- **Side panel**:
+  - **SEO** (`seo.js`): a score out of 100 and a Google preview. It also has the SEO title and meta description with length bars, and the focus keyword. A checklist covers keyword placement and density, length, headings, FAQ, cover and image alt text, internal and external links, and product cards.
+  - **Settings**: URL slug, tags, Featured, Hide from search engines (noindex).
+  - **Sell**: product cards in the text, plus the products for the closing "Take the next step" section (`ProductPicker.jsx`, `catalog.js`).
+  - **Outline**: headings (click to jump), words, reading time.
+- **Publishing**:
+  - Save draft, Schedule or Publish. Scheduling sets a future `published_at`, and the article goes live by itself.
+  - Live articles get Update and Unpublish.
+  - Ctrl/⌘ S saves. The browser warns before you leave with unsaved changes.
+
 ## Code
 
 The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list and editor. Everything specific to a section is one object in `src/admin/entities.jsx`:
@@ -145,6 +168,7 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `src/styles/site.css` | A copy of the hub's `styles.css`, so previews look like the real cards. Re-copy it when the hub's card styles change. |
 | `src/admin/admin.css` | Admin-only styles |
 | `src/admin/social/` | Social section: `Social.jsx` (posts, calendar, accounts), `Composer.jsx`, `AccountPicker.jsx`, `Previews.jsx` + `previews.css` (feed-style previews), `platforms.jsx` (limits, checks, brand marks, brand grouping), `data.js` (queries, uploads, video covers), `social.css` |
+| `src/admin/blog/` | Blog: `Blog.jsx` (list, editor page, side panel), `RichEditor.jsx`, `extensions.jsx` (product, callout, slash menu), `ProductPicker.jsx`, `catalog.js` (hub items in one shape), `seo.js` (score and checks), `blog.css` |
 | `supabase/functions/` | Edge Functions for social posting: `social-connect` (sign-in URL), `social-callback` (OAuth return), `social-publish` (posts due items; called by pg_cron). Shared code in `_shared/`. |
 
 ## Database
@@ -165,8 +189,9 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000600_site_events.sql` | `hub_events` → `site_events` for both sites: adds `site`, `session_id`, `referrer` and `device`, plus page views and portfolio events. Also adds `dashboard_stats(days)`, which does every dashboard count in the database (security invoker, so RLS applies: admins only). |
 | `20261205000700_social.sql` | Social posting: `social_accounts`, `social_tokens` and `social_oauth_states` (no grants to anon/authenticated: Edge Functions only), `social_posts`, `social_post_targets`, the `social_claim_targets` work queue, the public `social` bucket (admin writes), and two pg_cron jobs (publish check every minute; token refresh daily). Pushed and functions deployed 2026-12-04. Setup: `docs/social-setup.md`. |
 | `20261205000800_social_labels.sql` | `social_posts.labels` (private labels for sorting and filtering; at most 20). Pushed 2026-12-05. |
+| `20261206000000_blog.sql` | `blog_posts`: Markdown articles with SEO fields and products (jsonb). `lang` and `translation_of` are ready for Malay editions. The public can read an article only when `status = published` and `published_at <= now()`, so a future date schedules it. Admins read and write everything. Pushed 2026-12-05. |
 
-All fourteen are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
+All migrations are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
 - `supabase/seed-experiences-achievements.sql`: `node --experimental-strip-types scripts/generate-work-seed.mjs`
 - `supabase/seed-about.sql`: `node --experimental-strip-types scripts/generate-about-seed.mjs`

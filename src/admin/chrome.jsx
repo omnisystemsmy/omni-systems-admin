@@ -14,6 +14,7 @@ export const NAV_ICONS = {
 };
 export const NAV = [
   { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid']] },
+  { label: 'Blog', items: [['blog', '/blog', 'Articles', 'file']] },
   { label: 'Social', items: [['social-posts', '/social', 'Posts', 'send'], ['social-calendar', '/social/calendar', 'Calendar', 'calendar'], ['social-accounts', '/social/accounts', 'Accounts', 'users']] },
   ...GROUPS.map(group => ({ label: group.label, items: group.entities.map(key => [key, `/${key}`, ENTITIES[key].label, NAV_ICONS[key] || 'file']) })),
 ];
@@ -47,11 +48,18 @@ async function loadIndex() {
     title: (post.body || 'No text').replace(/\s+/g, ' ').slice(0, 90), sub: post.status === 'draft' ? 'Draft' : `Scheduled ${new Date(post.scheduled_at).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' })}`,
     to: `/social/${post.id}`, text: norm(post.body),
   }));
-  return [...content.flat(), ...social];
+  const { data: articles } = await supabase.from('blog_posts').select('id, title, slug, status, focus_keyword').limit(1000);
+  const blog = (articles || []).map(article => ({
+    id: `article-${article.id}`, group: 'Articles', icon: 'file',
+    title: article.title || 'Untitled', sub: `Article · ${article.status}`, to: `/blog/${article.id}`,
+    text: norm(`${article.title} ${article.slug} ${article.focus_keyword || ''}`),
+  }));
+  return [...content.flat(), ...blog, ...social];
 }
 
 const PAGES = NAV.flatMap(section => section.items.map(([key, to, label, icon]) => ({ id: `page-${key}`, group: 'Go to', icon, title: label, sub: section.label, to, text: norm(`${label} ${section.label}`) })));
 const ACTIONS = [
+  { id: 'new-article', group: 'Create', icon: 'plus', title: 'New article', sub: 'Blog', to: '/blog/new', text: 'new blog article post write create' },
   { id: 'new-post', group: 'Create', icon: 'plus', title: 'New social post', sub: 'Social', to: '/social/new', text: 'new social post create' },
   ...Object.values(ENTITIES).map(entity => ({ id: `new-${entity.key}`, group: 'Create', icon: 'plus', title: `New ${entity.singular}`, sub: entity.label, to: `/${entity.key}/new`, text: norm(`new ${entity.singular} ${entity.label} create`) })),
 ];

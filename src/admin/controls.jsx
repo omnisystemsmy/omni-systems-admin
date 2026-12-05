@@ -184,7 +184,7 @@ const LIMITS = {
   downloads: { size: 50 * 1024 * 1024, types: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'], hint: 'PDF or image, up to 50 MB' },
 };
 
-async function uploadFile(bucket, file, folder) {
+export async function uploadFile(bucket, file, folder) {
   const limit = LIMITS[bucket];
   if (!limit.types.includes(file.type)) throw new Error(`Unsupported file. Use ${limit.hint}.`);
   if (file.size > limit.size) throw new Error(`File is too large. Use ${limit.hint}.`);
