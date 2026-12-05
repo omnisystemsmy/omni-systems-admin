@@ -121,12 +121,13 @@ The portfolio reads published projects, experience, skills, achievements and Abo
 The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipTap is large. Articles are stored as Markdown in `blog_posts`, and the portfolio shows them at `/blog/<slug>`.
 
 - **Writing** (`RichEditor.jsx`, TipTap): a Notion-style page with a cover, title, summary and body.
-  - Type **/** for blocks: text, heading, subheading, lists, quote, callout, code, divider, image, product, FAQ section.
+  - Type **/** for blocks: text, heading, subheading, lists, quote, callout, code, divider, image, product, video or post, FAQ section.
   - Select text for bold, italic, strike, code, link (Ctrl/⌘ K), H2, H3 or quote.
   - Drop or paste images; they upload to `covers/blog/<slug>/`. Click an image to edit its alt text.
 - **Custom blocks** (`extensions.jsx`), saved in the Markdown as:
   - `:::product {type="course" slug="x"} :::`: a card for a hub resource, course, app or service;
-  - `:::callout {type="tip"}` … `:::`: a tip, note or warning.
+  - `:::callout {type="tip"}` … `:::`: a tip, note or warning;
+  - `:::embed {url="…" caption="…"} :::`: a YouTube video or a social post (Instagram, Facebook, Threads, LinkedIn, TikTok). Any other link, X included, shows as a link card. Add one with /video, by pasting a link on an empty line, or from "Your published posts" in `EmbedPicker.jsx`, which lists posts published from Social. The rules for each platform are in `embeds.js`, copied in the portfolio (`src/lib/embeds.ts`) and in `supabase/functions/_shared/embeds.ts`.
 - **Side panel**:
   - **SEO** (`seo.js`): a score out of 100 and a Google preview. It also has the SEO title and meta description with length bars, and the focus keyword. A checklist covers keyword placement and density, length, headings, FAQ, cover and image alt text, internal and external links, and product cards. Below the fields, a preview of the share image the portfolio makes from the title, topic and cover (live articles only).
   - **Settings**: URL slug, tags, Featured, Hide from search engines (noindex).
@@ -172,7 +173,7 @@ Readers subscribe to new guides in three places. Sign-up is double opt-in: an ad
   3. The link opens `yusufaiman.me/newsletter/confirm`, which confirms in the browser after the page loads, so mail scanners cannot confirm on their own.
   4. Every email has an unsubscribe link (`/newsletter/unsubscribe`, a button) and a `List-Unsubscribe` header.
 - **Sending: `/blog/newsletter`** (`src/admin/blog/Newsletter.jsx`):
-  - Write a newsletter with the same editor as articles. Product cards and callouts work, and images can be added.
+  - Write a newsletter with the same editor as articles. Product cards, callouts and embeds work, and images can be added. In the email a video shows as its thumbnail linked to YouTube, and a post as a card with a "View on …" button.
   - "Start from an article" fills in the subject, an intro, the link and the article's products.
   - Pick the audience: English, Malay or everyone.
   - **Preview the email**, or **Send me a test**, which goes to your admin address marked [Test].
@@ -228,7 +229,7 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `src/styles/site.css` | A copy of the hub's `styles.css`, so previews look like the real cards. Re-copy it when the hub's card styles change. |
 | `src/admin/admin.css` | Admin-only styles |
 | `src/admin/social/` | Social section: `Social.jsx` (posts, calendar, accounts), `Composer.jsx`, `AccountPicker.jsx`, `Previews.jsx` + `previews.css` (feed-style previews), `platforms.jsx` (limits, checks, brand marks, brand grouping), `data.js` (queries, uploads, video covers), `social.css` |
-| `src/admin/blog/` | Blog: `Blog.jsx` (list, editor page, side panel), `RichEditor.jsx`, `extensions.jsx` (product, callout, slash menu), `ProductPicker.jsx`, `catalog.js` (hub items in one shape), `seo.js` (score and checks), `Stats.jsx` (analytics from `blog_stats`), `blog.css` |
+| `src/admin/blog/` | Blog: `Blog.jsx` (list, editor page, side panel), `RichEditor.jsx`, `extensions.jsx` (product, callout, embed, slash menu), `ProductPicker.jsx`, `EmbedPicker.jsx`, `embeds.js`, `catalog.js` (hub items in one shape), `seo.js` (score and checks), `Stats.jsx` (analytics from `blog_stats`), `blog.css` |
 | `supabase/functions/` | Edge Functions for social posting: `social-connect` (sign-in URL), `social-callback` (OAuth return), `social-publish` (posts due items; called by pg_cron). Shared code in `_shared/`. |
 
 ## Database

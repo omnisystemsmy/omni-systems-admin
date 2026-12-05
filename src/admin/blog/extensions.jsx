@@ -1,12 +1,14 @@
-// TipTap pieces for the blog editor. Both custom blocks round-trip through Markdown:
+// TipTap pieces for the blog editor. The custom blocks round-trip through Markdown:
 //   :::product {type="course" slug="x"} :::        (atom: a card for a hub item)
 //   :::callout {type="tip"}\n…\n:::                 (container with rich content)
+//   :::embed {url="…" caption="…"} :::           (atom: a YouTube video or social post, see embeds.js)
 import { Node, Extension, mergeAttributes, createAtomBlockMarkdownSpec, createBlockMarkdownSpec } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent } from '@tiptap/react';
 import Suggestion from '@tiptap/suggestion';
 import { PluginKey } from '@tiptap/pm/state';
 import { useEffect, useState } from 'react';
 import { loadCatalog, findItem, PRODUCT_TYPES } from './catalog';
+import { parseEmbed, youtubeThumb } from './embeds';
 
 /* ---------- Product card ---------- */
 
@@ -114,6 +116,57 @@ export const CalloutNode = Node.create({
   ...createBlockMarkdownSpec({ nodeName: 'callout', defaultAttributes: { type: 'tip' }, allowedAttributes: ['type'], content: 'block' }),
 });
 
+/* ---------- Embed: YouTube video or social post ---------- */
+
+// Attribute values are written as key="value" in Markdown, so quotes and braces are kept out of them.
+export const cleanAttr = text => String(text || '').replace(/["{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+
+function EmbedView({ node, deleteNode, selected, updateAttributes, extension, getPos }) {
+  const { url, caption } = node.attrs;
+  const e = parseEmbed(url);
+  return (
+    <NodeViewWrapper className={`bl-embed${selected ? ' is-selected' : ''}`} data-drag-handle contentEditable={false}>
+      <div className="bl-embed-head">
+        <span className={`bl-embed-badge is-${e?.platform || 'link'}`}>{e ? (e.platform === 'link' ? 'Link' : e.label) : 'Invalid link'}</span>
+        <a href={url} target="_blank" rel="noreferrer" className="bl-embed-url">{url}</a>
+      </div>
+      {e?.platform === 'youtube' && e.id ? <div className={`bl-embed-media is-youtube${e.vertical ? ' is-vertical' : ''}`}><img src={youtubeThumb(e.id)} alt="" /><span className="bl-embed-play" aria-hidden="true">▶</span></div>
+        : e?.src ? <div className="bl-embed-media is-post"><iframe src={e.src} title={caption || `${e.label} post`} loading="lazy" tabIndex={-1} /></div>
+          : <p className="bl-muted bl-embed-note">{e ? 'Shown as a link card: this link is not a post or video the site can embed.' : 'This is not a valid link. It will not show on the site.'}</p>}
+      <input className="bl-embed-caption" value={caption || ''} placeholder="Caption (optional): what readers will see in it"
+        onChange={ev => updateAttributes({ caption: cleanAttr(ev.target.value) })} onKeyDown={ev => ev.stopPropagation()} aria-label="Embed caption" />
+      <div className="bl-node-tools">
+        <button type="button" onClick={() => extension.options.onEdit?.(getPos(), url)}>Change</button>
+        <button type="button" onClick={deleteNode} aria-label="Remove embed">Remove</button>
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+export const EmbedNode = Node.create({
+  name: 'embed',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addOptions() { return { onEdit: null }; },
+  addAttributes() {
+    return {
+      url: { default: '', parseHTML: el => el.getAttribute('data-url') },
+      caption: { default: '', parseHTML: el => el.getAttribute('data-caption') || '' },
+    };
+  },
+  parseHTML() { return [{ tag: 'div[data-embed]' }]; },
+  renderHTML({ HTMLAttributes, node }) {
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-embed': '', 'data-url': node.attrs.url, 'data-caption': node.attrs.caption })];
+  },
+  addNodeView() { return ReactNodeViewRenderer(EmbedView); },
+  addCommands() {
+    return { insertEmbed: attrs => ({ commands }) => commands.insertContent([{ type: this.name, attrs }, { type: 'paragraph' }]) };
+  },
+  ...createAtomBlockMarkdownSpec({ nodeName: 'embed', requiredAttributes: ['url'], allowedAttributes: ['url', 'caption'] }),
+});
+
 /* ---------- Slash menu ---------- */
 
 // Each command runs after the "/query" text has been deleted. `ui` lets a command open a picker (image, product).
@@ -129,6 +182,7 @@ export const SLASH_ITEMS = [
   { id: 'hr', title: 'Divider', hint: 'Horizontal line', glyph: '—', keys: 'divider line hr separator', run: c => c.setHorizontalRule() },
   { id: 'image', title: 'Image', hint: 'Upload a picture', icon: 'image', keys: 'image picture photo upload', ui: 'image' },
   { id: 'product', title: 'Product', hint: 'Card for an ebook, course, app or service', icon: 'tag', keys: 'product sell buy ebook course app service cta', ui: 'product' },
+  { id: 'embed', title: 'Video or post', hint: 'YouTube video, or a post from Instagram, Facebook, Threads, LinkedIn or TikTok', icon: 'play', keys: 'embed video youtube social post instagram facebook threads linkedin tiktok twitter x reel', ui: 'embed' },
   { id: 'faq', title: 'FAQ section', hint: 'H2 “FAQ” and a first question', icon: 'message', keys: 'faq questions', ui: 'faq' },
 ];
 

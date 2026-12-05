@@ -10,8 +10,10 @@ import { Placeholder, CharacterCount } from '@tiptap/extensions';
 import { NodeSelection } from '@tiptap/pm/state';
 import { Icon } from '../../ui/shared';
 import { toast, friendlyError, uploadFile } from '../controls';
-import { ProductNode, CalloutNode, SlashCommand } from './extensions';
+import { ProductNode, CalloutNode, EmbedNode, SlashCommand } from './extensions';
 import ProductPicker from './ProductPicker';
+import EmbedPicker from './EmbedPicker';
+import { parseEmbed } from './embeds';
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/avif'];
 
@@ -26,12 +28,14 @@ const MARKS = ['bold', 'italic', 'strike', 'code', 'link', 'blockquote'];
 const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'draft' }, ref) {
   const [slash, setSlash] = useState(null);
   const [picker, setPicker] = useState(null); // { pos?: number } when open
+  const [embedPicker, setEmbedPicker] = useState(null); // { pos?, url? } when open
   const [linking, setLinking] = useState(null); // href being edited
   const [uploading, setUploading] = useState(0);
   const fileRef = useRef(null);
   const folderRef = useRef(folder);
   folderRef.current = folder;
   const pickRef = useRef(null);
+  const embedRef = useRef(null); // set once the editor exists; used by handlePaste
 
   const editor = useEditor({
     extensions: [
@@ -44,11 +48,12 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
       Image.configure({ inline: false, allowBase64: false }),
       Placeholder.configure({
         includeChildren: false,
-        placeholder: ({ node }) => (node.type.name === 'heading' ? `Heading ${node.attrs.level}` : 'Write, or type “/” for headings, images, products…'),
+        placeholder: ({ node }) => (node.type.name === 'heading' ? `Heading ${node.attrs.level}` : 'Write, or type “/” for headings, images, products, videos…'),
       }),
       CharacterCount,
       ProductNode.configure({ onEdit: pos => setPicker({ pos }) }),
       CalloutNode,
+      EmbedNode.configure({ onEdit: (pos, url) => setEmbedPicker({ pos, url }) }),
       SlashCommand.configure({ onState: setSlash, onPick: (item, ed) => pickRef.current?.(item, ed) }),
     ],
     content: value || '',
@@ -63,9 +68,18 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
         files.forEach(file => uploadImage(file, at));
         return true;
       },
-      handlePaste: (_view, event) => {
+      handlePaste: (view, event) => {
         const files = [...(event.clipboardData?.files || [])].filter(f => IMAGE_TYPES.includes(f.type));
-        if (!files.length) return false;
+        if (!files.length) {
+          // A YouTube video or social post link pasted on an empty line becomes an embed.
+          const text = event.clipboardData?.getData('text/plain')?.trim() || '';
+          const embed = /^https?:\/\/\S+$/.test(text) ? parseEmbed(text) : null;
+          const { $from, empty } = view.state.selection;
+          if (!embed || !(embed.src || embed.id) || !empty || $from.parent.type.name !== 'paragraph' || $from.parent.content.size) return false;
+          event.preventDefault();
+          embedRef.current?.({ url: embed.url, caption: '' });
+          return true;
+        }
         event.preventDefault();
         files.forEach(file => uploadImage(file));
         return true;
@@ -90,10 +104,12 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
     }
   }
 
+  embedRef.current = attrs => editor?.chain().focus().insertEmbed(attrs).run();
   pickRef.current = (item, ed) => {
     if (item.run) { item.run(ed.chain().focus()).run(); return; }
     if (item.ui === 'image') fileRef.current?.click();
     if (item.ui === 'product') setPicker({});
+    if (item.ui === 'embed') setEmbedPicker({});
     if (item.ui === 'faq') {
       ed.chain().focus().insertContent([
         { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'FAQ' }] },
@@ -115,11 +131,21 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
   useImperativeHandle(ref, () => ({
     focus: () => editor?.commands.focus('start'),
     insertProduct: attrs => editor?.chain().focus('end').insertProduct(attrs).run(),
+    insertEmbed: attrs => editor?.chain().focus('end').insertEmbed(attrs).run(),
     scrollToHeading: index => {
       const el = editor?.view.dom.querySelectorAll('h2, h3')[index];
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     },
   }), [editor]);
+
+  function chooseEmbed(attrs) {
+    if (embedPicker?.pos != null) {
+      editor.chain().focus().command(({ tr }) => { tr.setNodeMarkup(embedPicker.pos, undefined, attrs); return true; }).run();
+    } else {
+      editor.chain().focus().insertEmbed(attrs).run();
+    }
+    setEmbedPicker(null);
+  }
 
   function chooseProduct(item) {
     const attrs = { type: item.type, slug: item.slug };
@@ -198,6 +224,8 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
 
       {uploading > 0 && <div className="bl-uploading" role="status"><span className="bl-spinner" /> Uploading image…</div>}
       <input ref={fileRef} type="file" accept={IMAGE_TYPES.join(',')} hidden onChange={e => { const f = e.target.files?.[0]; if (f) uploadImage(f); e.target.value = ''; }} />
+      {embedPicker && <EmbedPicker initialUrl={embedPicker.url || ''} title={embedPicker.pos != null ? 'Change the video or post' : 'Add a video or post'}
+        onPick={chooseEmbed} onClose={() => { setEmbedPicker(null); editor.commands.focus(); }} />}
       {picker && <ProductPicker title={picker.pos != null ? 'Change product' : 'Add a product card'} onPick={chooseProduct} onClose={() => { setPicker(null); editor.commands.focus(); }} />}
     </div>
   );

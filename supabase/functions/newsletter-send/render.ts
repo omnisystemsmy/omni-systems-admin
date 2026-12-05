@@ -2,6 +2,7 @@
 import { Marked, type Tokens, type TokenizerAndRendererExtension } from 'npm:marked@15';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HUB, SITE, esc, layout, links, type Lang, type Mail } from '../_shared/email.ts';
+import { parseEmbed, youtubeThumb } from '../_shared/embeds.ts';
 
 export type Issue = { id: string; subject: string; preheader: string; body: string; audience: 'en' | 'ms' | 'all'; status: string; post_id: string | null };
 export type Subscriber = { id: string; email: string; lang: Lang; token: string };
@@ -95,7 +96,33 @@ ${item.text ? `<div style="font-size:14px;line-height:1.55;color:#52525b">${esc(
       return `<div style="margin:0 0 18px;padding:14px 18px 2px;background:#f4f4f5;border-radius:10px"><div style="margin:0 0 6px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#52525b">${CALLOUT[lang][type]}</div>${this.parser.parse(token.tokens ?? [])}</div>`;
     },
   };
-  const marked = new Marked({ gfm: true, breaks: false, extensions: [product, callout] });
+  // Email cannot play videos or show posts: a YouTube video becomes its thumbnail with a play button, a post a link card.
+  const embed: TokenizerAndRendererExtension = {
+    name: 'embed', level: 'block',
+    start: src => src.match(/^ {0,3}:::embed\b/m)?.index,
+    tokenizer(src) {
+      const match = /^ {0,3}:::embed(?:\s+\{([^}]*)\})?\s*:::(?:\n|$)/.exec(src);
+      if (match) return { type: 'embed', raw: match[0], attrs: parseAttrs(match[1]) };
+    },
+    renderer(token) {
+      const e = parseEmbed(token.attrs.url || '');
+      if (!e) return '';
+      const caption = token.attrs.caption || '';
+      const href = esc(tag(e.url));
+      const watch = lang === 'ms' ? 'Tonton di YouTube' : 'Watch on YouTube';
+      const view = e.platform === 'link' ? (lang === 'ms' ? 'Buka pautan' : 'Open link') : lang === 'ms' ? `Lihat di ${e.label}` : `View on ${e.label}`;
+      if (e.platform === 'youtube' && e.id) {
+        return `<a href="${href}" style="display:block;margin:4px 0 6px;text-decoration:none"><img src="${youtubeThumb(e.id)}" alt="${esc(caption || watch)}" width="516" style="display:block;width:100%;max-width:516px;height:auto;border-radius:10px"></a>
+<p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#52525b">${caption ? `${esc(caption)} · ` : ''}<a href="${href}" style="color:#0a0a0a;font-weight:600;text-decoration:underline">▶ ${watch}</a></p>`;
+      }
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 20px;border:1px solid #e4e4e7;border-radius:12px"><tr><td style="padding:16px 20px">
+<div style="font:500 11px/1.2 Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#71717a">${esc(e.platform === 'link' ? 'Link' : e.label)}</div>
+${caption ? `<div style="margin:6px 0 0;font-size:16px;font-weight:600;color:#0a0a0a">${esc(caption)}</div>` : ''}
+<a href="${href}" style="display:inline-block;margin-top:12px;padding:9px 16px;border-radius:999px;background:#0a0a0a;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none">${esc(view)} →</a>
+</td></tr></table>`;
+    },
+  };
+  const marked = new Marked({ gfm: true, breaks: false, extensions: [product, callout, embed] });
   marked.use({
     walkTokens(token) { if (token.type === 'link') (token as Tokens.Link).href = tag((token as Tokens.Link).href); },
     renderer: { html: ({ text }) => esc(text) }, // raw HTML in the body is shown as text, as on the blog
@@ -105,7 +132,7 @@ ${item.text ? `<div style="font-size:14px;line-height:1.55;color:#52525b">${esc(
 }
 
 function toText(html: string) {
-  return html.replace(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, '$2 ($1)').replace(/<(br|\/p|\/h\d|\/li|\/div|\/tr)>/g, '\n').replace(/<li[^>]*>/g, '• ')
+  return html.replace(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, (_m, href: string, inner: string) => (inner.replace(/<[^>]+>/g, '').trim() ? `${inner} (${href})` : '')).replace(/<(br|\/p|\/h\d|\/li|\/div|\/tr)>/g, '\n').replace(/<li[^>]*>/g, '• ')
     .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, '\n\n').trim();
 }
 
