@@ -664,3 +664,17 @@
 /* .adm-card h2 is the card's small label: headings typed in the About editor keep the article look. */
 .adm-card .adm-content-editor .bl-prose h2 { margin-top:1.6em; color:var(--fg); font-family:inherit; font-size:24px; font-weight:700; letter-spacing:-.02em; text-transform:none; }
 .adm-card .adm-content-editor .bl-prose > h2:first-child { margin-top:.6em; }
+
+/* Upload fields: the shape and size the sites show the image in (IMAGE_SIZES in controls.jsx), and how the
+   uploaded image compares. */
+.adm-size { display:grid; gap:3px; margin:2px 0 8px; }
+.adm-size p { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin:0; font-size:13px; }
+.adm-size p b { font-weight:600; }
+.adm-size p span { color:var(--fg-3); font-family:var(--font-mono); font-size:11.5px; }
+.adm-size > small { color:var(--fg-3); font-size:12px; line-height:1.45; }
+.adm-size-check { display:flex; align-items:flex-start; gap:6px; margin-top:4px; font-size:12px; line-height:1.45; }
+.adm-size-check .icon { flex:none; width:14px; height:14px; margin-top:1px; }
+.adm-size-check.is-good { color:var(--fg-2); }
+.adm-size-check.is-good .icon { color:#16a34a; }
+.adm-size-check.is-warn { color:#b45309; }
+:root[data-theme='dark'] .adm-size-check.is-warn { color:#fbbf24; }

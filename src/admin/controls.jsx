@@ -195,7 +195,49 @@ export async function uploadFile(bucket, file, folder) {
   return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }
 
-export function UploadField({ label, bucket, value, onChange, folder, kind = 'image', onFile, error }) {
+/**
+ * The shape each upload is shown in on the sites, from the hub's and portfolio's CSS (card covers are 4:3 and cropped
+ * from the top; project and achievement pages show 16:9; logos sit in a square frame). Keep in step with that CSS.
+ */
+export const IMAGE_SIZES = {
+  resourceCover: { ratio: [4, 5], size: [1080, 1350], note: 'Portrait. The resource page shows it whole; cards show the top part (4:3), so put the title at the top.' },
+  cardCover: { ratio: [4, 3], size: [1600, 1200], note: 'Cards crop from the top, so keep the title and main subject high in the image.' },
+  wideCover: { ratio: [16, 9], size: [1920, 1080], note: 'The page shows it 16:9. Cards and phones show the middle 4:3, so keep the subject in the centre.' },
+  logo: { ratio: [1, 1], size: [512, 512], min: 200, note: 'Square, PNG or WebP with a transparent background. Shown small in a rounded frame, so leave a little space around it.' },
+  gallery: { ratio: [16, 10], size: [1600, 1000], note: 'Screenshots in a grid on the project page.' },
+  share: { ratio: [1200, 630], label: '1.91:1', size: [1200, 630], note: 'The usual size for link previews on Google and social media.' },
+};
+
+const COMMON_RATIOS = [[1, 1], [4, 5], [3, 4], [2, 3], [9, 16], [4, 3], [3, 2], [16, 10], [16, 9], [1200, 630, '1.91:1'], [21, 9]];
+function ratioLabel(width, height) {
+  const value = width / height;
+  const near = COMMON_RATIOS.find(([w, h]) => Math.abs(w / h - value) / value < 0.03);
+  return near ? near[2] || `${near[0]}:${near[1]}` : value >= 1 ? `${value.toFixed(2)}:1` : `1:${(1 / value).toFixed(2)}`;
+}
+
+/** The recommended shape and size, and how the uploaded image compares once it has loaded. */
+function ImageSizeHint({ size, natural }) {
+  const [rw, rh] = size.ratio;
+  const label = size.label || `${rw}:${rh}`;
+  let check = null;
+  if (natural) {
+    const off = Math.abs(natural.w / natural.h - rw / rh) / (rw / rh);
+    const small = natural.w < (size.min || size.size[0] * 0.6);
+    const status = off > 0.06 ? 'warn' : small ? 'warn' : 'good';
+    const text = off > 0.06 ? `Your image is ${natural.w} × ${natural.h} (${ratioLabel(natural.w, natural.h)}), a different shape: part of it will be cut off.`
+      : small ? `Your image is ${natural.w} × ${natural.h}: the right shape, but small, so it may look blurry.`
+        : `Your image is ${natural.w} × ${natural.h} (${ratioLabel(natural.w, natural.h)}): a good fit.`;
+    check = <small className={`adm-size-check is-${status}`}><Icon name={status === 'good' ? 'check' : 'alert'} />{text}</small>;
+  }
+  return <div className="adm-size">
+    <p><b>Ratio {label}</b><span>{size.size[0]} × {size.size[1]} px</span></p>
+    <small>{size.note}</small>
+    {check}
+  </div>;
+}
+
+export function UploadField({ label, bucket, value, onChange, folder, kind = 'image', onFile, error, size }) {
+  const [natural, setNatural] = useState(null); // { src, w, h } of the image shown
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const inputRef = useRef(null);
@@ -208,10 +250,11 @@ export function UploadField({ label, bucket, value, onChange, folder, kind = 'im
   };
   const fileName = value ? decodeURIComponent(value.split('/').pop()) : '';
   return <div className="adm-field"><span>{label}</span>
+    {size && <ImageSizeHint size={size} natural={value && natural?.src === value ? natural : null} />}
     <div className={`adm-drop ${over ? 'is-over' : ''} ${value ? 'has-value' : ''} is-${kind}`}
       onDragOver={event => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={event => { event.preventDefault(); setOver(false); handle(event.dataTransfer.files?.[0]); }}>
-      {value && kind !== 'file' && <SiteImg src={value} alt="" />}
+      {value && kind !== 'file' && <SiteImg src={value} alt="" onLoad={event => setNatural({ src: value, w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />}
       {value && kind === 'file' && <div className="adm-file"><Icon name="file" /><span>{fileName}</span></div>}
       {!value && <div className="adm-drop-empty"><Icon name={kind === 'file' ? 'upload' : 'image'} /><b>{busy ? 'Uploading…' : 'Drop a file or browse'}</b><small>{LIMITS[bucket].hint}</small></div>}
       <div className="adm-drop-actions">

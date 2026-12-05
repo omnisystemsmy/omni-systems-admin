@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { productFromRow, courseFromRow } from '../lib/mappers';
 import { formatPrice, getPricing } from '../ui/shared';
 import { SiteImg } from '../lib/sites';
-import { Field, Segmented, Switch, TagInput, LinesField, UploadField, CreatableSelect, isHttpUrl, slugify, toast } from './controls';
+import { Field, Segmented, Switch, TagInput, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl, slugify, toast } from './controls';
 
 // Distinct values from a column, merged with sensible defaults, as [value, label] options.
 async function distinct(table, column, defaults) {
@@ -125,7 +125,7 @@ const resources = {
     </section>
     <section className="adm-card">
       <h2>Cover</h2>
-      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={form.slug} />
+      <UploadField label="Cover image" size={IMAGE_SIZES.resourceCover} bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={form.slug} />
       <Field label="Cover initials" hint="Shown on a plain black cover when there is no image."><input value={form.mark || ''} onChange={event => set('mark', event.target.value.toUpperCase().slice(0, 4))} placeholder="AI" /></Field>
     </section>
     <PriceCard {...{ form, set, setForm, errors }} options={['free', 'paid', 'soon']} withFile />
@@ -160,7 +160,7 @@ const courses = {
     </section>
     <section className="adm-card">
       <h2>Cover</h2>
-      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`courses/${form.slug}`} />
+      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`courses/${form.slug}`} size={IMAGE_SIZES.cardCover} />
     </section>
     <PriceCard {...{ form, set, setForm, errors }} options={['paid', 'soon']} />
   </>,
@@ -205,7 +205,7 @@ const apps = {
     </section>
     <section className="adm-card">
       <h2>Logo</h2>
-      <UploadField label="App icon" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`apps/${form.slug}`} />
+      <UploadField label="App icon" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`apps/${form.slug}`} size={IMAGE_SIZES.logo} />
     </section>
     <section className="adm-card">
       <h2>Access</h2>
@@ -291,7 +291,7 @@ function ServiceForm({ form, set, setForm, errors, ctx, setCtx, setTitle, setSlu
     </section>
     <section className="adm-card">
       <h2>Cover</h2>
-      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`services/${form.slug}`} />
+      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`services/${form.slug}`} size={IMAGE_SIZES.cardCover} />
       <p className="adm-note">No image? The card shows the service code on a black cover instead.</p>
     </section>
     <section className="adm-card">
@@ -384,7 +384,7 @@ const DETAIL_ITEMS = {
   architecture: { itemsLabel: 'Parts', add: 'Add part', fields: [['title', 'Part', 'Next.js + React'], ['text', 'Its role', '', true]] },
   process: { itemsLabel: 'Steps', add: 'Add step', fields: [['title', 'Step', 'Understand the operation'], ['text', 'What happened', '', true]] },
   insights: { itemsLabel: 'Insights', add: 'Add insight', fields: [['title', 'Title', 'Connected records need clear boundaries'], ['challenge', 'Challenge', '', true], ['approach', 'Approach', '', true], ['solution', 'Solution', '', true], ['learning', 'Learning', '', true]] },
-  gallery: { itemsLabel: 'Images', add: 'Add image', fields: [['image', 'Image', '', false, 'image'], ['title', 'Caption', 'Dashboard'], ['text', 'Note', '', true]] },
+  gallery: { itemsLabel: 'Images', add: 'Add image', imageSize: 'gallery', fields: [['image', 'Image', '', false, 'image'], ['title', 'Caption', 'Dashboard'], ['text', 'Note', '', true]] },
   links: { itemsLabel: 'Links', add: 'Add link', fields: [['title', 'Label', 'Repository'], ['url', 'URL', 'https://']] },
 };
 const DETAIL_TEXT = ['year', 'organisation', 'role', 'type', 'overview', 'background', 'solution', 'architectureSummary'];
@@ -468,7 +468,7 @@ const projects = {
       </section>
       <section className="adm-card">
         <h2>Cover & links</h2>
-        <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`projects/${form.slug}`} />
+        <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`projects/${form.slug}`} size={IMAGE_SIZES.wideCover} />
         <Field label="Live link" error={errors.live_url} hint="Optional: the website, store page or demo. Shown as the main button."><input type="url" value={form.live_url || ''} onChange={event => set('live_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.live_url} /></Field>
         {items('links', 'Other links (repository, related product…). Optional.')}
       </section>
@@ -573,7 +573,7 @@ const skills = {
       </section>
       <section className="adm-card">
         <h2>Logo</h2>
-        <UploadField label="Logo image" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`skills/${form.slug}`} />
+        <UploadField label="Logo image" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`skills/${form.slug}`} size={IMAGE_SIZES.logo} />
         <p className="adm-note">Optional. A square PNG or WebP with a transparent background works best. With no logo, the portfolio uses its built-in brand icon for the icon key below, in the brand's colour.</p>
         <Field label="Icon key" hint={`Leave empty to use “${form.slug || 'the slug'}”. The portfolio maps keys to brand icons; unknown keys get a generic icon.`}><input value={form.icon} onChange={event => set('icon', event.target.value.toLowerCase().trim())} spellCheck={false} placeholder={form.slug} /></Field>
       </section>
@@ -622,7 +622,7 @@ const updates = {
     </section>
     <section className="adm-card">
       <h2>Media & link</h2>
-      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`updates/${form.slug}`} />
+      <UploadField label="Cover image" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`updates/${form.slug}`} size={IMAGE_SIZES.share} />
       <Field label="Link" error={errors.link_url} hint="Optional: an article, post or page to read more."><input type="url" value={form.link_url || ''} onChange={event => set('link_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.link_url} /></Field>
     </section>
   </>,
@@ -674,7 +674,7 @@ const experiences = {
     </section>
     <section className="adm-card">
       <h2>Logo & link</h2>
-      <UploadField label="Logo or image" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`experiences/${form.slug}`} />
+      <UploadField label="Logo or image" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`experiences/${form.slug}`} size={IMAGE_SIZES.logo} />
       <Field label="Link" error={errors.link_url} hint="Optional: the organisation's website."><input type="url" value={form.link_url || ''} onChange={event => set('link_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.link_url} /></Field>
     </section>
   </>,
@@ -721,7 +721,7 @@ const achievements = {
     </section>
     <section className="adm-card">
       <h2>Image & link</h2>
-      <UploadField label="Image (certificate, photo…)" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`achievements/${form.slug}`} />
+      <UploadField label="Image (certificate, photo…)" bucket="covers" value={form.cover_url} onChange={value => set('cover_url', value)} folder={`achievements/${form.slug}`} size={IMAGE_SIZES.wideCover} />
       <Field label="Link" error={errors.link_url} hint="Optional: a post or page about it."><input type="url" value={form.link_url || ''} onChange={event => set('link_url', event.target.value)} placeholder="https://" aria-invalid={!!errors.link_url} /></Field>
     </section>
   </>,
@@ -773,7 +773,7 @@ function ItemsField({ kind, config: given, value, onChange, folder = 'items' }) 
       </div>
       <div className={config.fields.length > 2 ? 'adm-item-fields is-wide' : 'adm-item-fields'}>
         {config.fields.map(([key, label, placeholder, long, type]) => type === 'image'
-          ? <div key={key} className="adm-item-long"><UploadField label={label} bucket="covers" value={item[key] || ''} onChange={url => update(index, key, url)} folder={folder} /></div>
+          ? <div key={key} className="adm-item-long"><UploadField label={label} bucket="covers" value={item[key] || ''} onChange={url => update(index, key, url)} folder={folder} size={config.imageSize && IMAGE_SIZES[config.imageSize]} /></div>
           : <Field key={key} label={label} className={long ? 'adm-item-long' : ''}>
           {long ? <textarea rows={2} value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />
             : <input value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />}
