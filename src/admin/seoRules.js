@@ -95,7 +95,9 @@ export function analyseItem(kindKey, form, ctx) {
   const faqs = cleanFaqs(form.faqs);
   const images = [...md.matchAll(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g)];
   const links = [...md.matchAll(/(?<!!)\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)].map(m => m[1]);
-  const internal = links.filter(url => url.startsWith('/') || kind.internal.some(host => url.includes(host)));
+  // A product, service or project card (:::product) is a link to another page of the site too.
+  const cards = [...md.matchAll(/^ {0,3}:::product/gm)].length;
+  const internal = [...links.filter(url => url.startsWith('/') || kind.internal.some(host => url.includes(host))), ...Array(cards).fill('card')];
 
   if (form.noindex) add('Search engines', 'noindex', 'bad', 'Hidden from search engines', 'Turn off “Hide from search engines” so Google can list this page.');
 
@@ -141,7 +143,7 @@ export function analyseItem(kindKey, form, ctx) {
   if (kind.content) {
     const noAlt = images.filter(m => !m[1].trim()).length;
     if (noAlt) add('Media & links', 'alts', 'bad', `${noAlt} image${noAlt === 1 ? '' : 's'} without alt text`, 'Click the image in the editor to describe it.');
-    add('Media & links', 'internal', internal.length ? 'good' : 'ok', `${internal.length} link${internal.length === 1 ? '' : 's'} to your other pages`, 'Link a related article, course or service, or add a product card (type /product).');
+    add('Media & links', 'internal', internal.length ? 'good' : 'ok', `${internal.length} link${internal.length === 1 ? '' : 's'} to your other pages`, 'Link a related service, product or project, or add a card: type “/” then “Product, service or project”.');
   }
 
   const value = { good: 1, ok: 0.5, bad: 0 };

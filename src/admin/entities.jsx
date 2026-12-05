@@ -1,6 +1,6 @@
 // What the admin can manage: the Omni Systems website (omnisystems.my): services, service categories, products, portfolio, the About page and the team.
 // Each entity says which columns it has, how its form looks, how it is validated and how a row is listed.
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { SiteImg, siteAsset } from '../lib/sites';
 import { Field, Segmented, Switch, TagInput, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl } from './controls';
@@ -45,6 +45,51 @@ function TitleSlug({ label, placeholder, titleKey, form, errors, setTitle, setSl
 // builds, so saving a live item rebuilds it (deploy.js → site-deploy).
 // ---------------------------------------------------------------------------
 const CODE_RE = /^[A-Z]{2,5}-[0-9]{2,3}$/;
+const ContentEditor = React.lazy(() => import('./ContentEditor'));
+
+// A cover image (16:9) with its description, for service categories and services. The size hint shows the ratio.
+function CoverCard({ form, set, folder, what }) {
+  return <section className="adm-card">
+    <h2>Cover image</h2>
+    <UploadField label="Cover image" bucket="covers" value={form.cover_url || ''} onChange={value => set('cover_url', value)} folder={folder} size={IMAGE_SIZES.wideCover} />
+    {form.cover_url
+      ? <Field label="Image description" hint="What the image shows, for screen readers and Google Images."><input value={form.cover_alt || ''} onChange={event => set('cover_alt', event.target.value)} maxLength={200} /></Field>
+      : <p className="adm-note">No image? The card and the {what} page show the code on the category's colour instead.</p>}
+  </section>;
+}
+const coverPayload = form => ({ cover_url: nil(form.cover_url), cover_alt: form.cover_url ? String(form.cover_alt || '').trim() : '' });
+
+// A list of { platform, url } rows: a platform picked from `platforms` and its link.
+function PlatformLinks({ label, add, platforms, value, onChange, placeholder }) {
+  const update = (index, key, text) => onChange(value.map((item, i) => (i === index ? { ...item, [key]: text } : item)));
+  const move = (index, step) => { const next = [...value]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); onChange(next); };
+  return <div className="adm-items">
+    <div className="adm-items-head"><span>{label}</span><small>{value.length}</small></div>
+    {value.map((item, index) => <div className="adm-item" key={index}>
+      <div className="adm-item-bar">
+        <b>{String(index + 1).padStart(2, '0')}</b>
+        <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move up">↑</button>
+        <button type="button" onClick={() => move(index, 1)} disabled={index === value.length - 1} aria-label="Move down">↓</button>
+        <button type="button" onClick={() => onChange(value.filter((_, i) => i !== index))} aria-label="Remove">Remove</button>
+      </div>
+      <div className="adm-item-fields">
+        <Field label="Platform">
+          <select value={item.platform || ''} onChange={event => update(index, 'platform', event.target.value)}>
+            {!item.platform && <option value="">Pick one</option>}
+            {platforms.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select>
+        </Field>
+        <Field label={item.platform === 'email' ? 'Email address' : 'Link'}>
+          <input type={item.platform === 'email' ? 'email' : 'url'} value={item.url || ''} onChange={event => update(index, 'url', event.target.value)} placeholder={item.platform === 'email' ? 'name@omnisystems.my' : placeholder} spellCheck={false} />
+        </Field>
+      </div>
+    </div>)}
+    <button className="button button-secondary adm-items-add" type="button" onClick={() => onChange([...value, { platform: platforms[0][0], url: '' }])}>+ {add}</button>
+  </div>;
+}
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const cleanLinks = list => (Array.isArray(list) ? list : []).map(l => ({ platform: String(l.platform || ''), url: String(l.url || '').trim() })).filter(l => l.platform && l.url);
+const badLink = list => cleanLinks(list).some(l => (l.platform === 'email' ? !EMAIL_RE.test(l.url) : !isHttpUrl(l.url)));
 
 // Repeatable rows for a section's items, with move and remove.
 // A field is [key, label, placeholder, long, type]; type 'image' gives an upload (stored in covers/<folder>).
@@ -100,8 +145,8 @@ function SelectField({ label, value, options, onChange, error, hint }) {
 const websiteCategories = {
   key: 'website-categories', seo: 'web-categories', site: 'website', table: 'web_divisions', label: 'Service categories', singular: 'category', titleKey: 'name',
   groupHeader: 'Colour', priceHeader: 'Tab',
-  columns: ['slug', 'code', 'name', 'tab', 'hue', 'summary', 'notes', 'addons', 'third_party', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', code: '', name: '', tab: '', hue: 'cyan', summary: '', notes: [], addons: [], third_party: [], featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'code', 'name', 'tab', 'hue', 'summary', 'notes', 'addons', 'third_party', 'cover_url', 'cover_alt', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', code: '', name: '', tab: '', hue: 'cyan', summary: '', notes: [], addons: [], third_party: [], cover_url: '', cover_alt: '', featured: false, status: 'draft', sort_order: 0 }),
   validate: form => {
     const errors = commonChecks(form, 'name');
     if (!DIV_CODE_RE.test(form.code.trim())) errors.code = 'Use 2 to 5 capital letters, e.g. WEB.';
@@ -110,7 +155,7 @@ const websiteCategories = {
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), code: form.code.trim(), tab: form.tab.trim() || form.name.trim().replace(/ Development$/, ''), hue: form.hue,
-    summary: form.summary.trim(), notes: form.notes, addons: form.addons, third_party: form.third_party,
+    summary: form.summary.trim(), notes: form.notes, addons: form.addons, third_party: form.third_party, ...coverPayload(form),
   }),
   Form: ({ form, set, errors, setTitle, setSlug }) => <>
     <section className="adm-card">
@@ -130,13 +175,14 @@ const websiteCategories = {
       <LinesField label="Optional add-ons" value={form.addons} onChange={value => set('addons', value)} placeholder={'Additional pages\nData migration'} hint="Names only, no prices. One per line." />
       <LinesField label="Third-party and recurring costs" value={form.third_party} onChange={value => set('third_party', value)} placeholder={'Domain registration and renewal\nWebsite hosting'} />
     </section>
+    <CoverCard form={form} set={set} folder={`website/categories/${form.slug}`} what="category" />
   </>,
   Preview: ({ form }) => <div className="adm-preview-card">
-    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[form.hue] }}><b>{form.code || 'CODE'}</b><i>{form.tab || form.name || 'Category'}</i></div>
+    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[form.hue] }}>{form.cover_url ? <SiteImg src={form.cover_url} alt="" /> : <b>{form.code || 'CODE'}</b>}<i>{form.tab || form.name || 'Category'}</i></div>
     <div className="adm-preview-body"><small>Division · {form.code || '—'}</small><b>{form.name || 'Untitled category'}</b><p>{form.summary || 'Summary appears here.'}</p></div>
   </div>,
   row: {
-    thumb: row => ({ text: row.code, mono: true }),
+    thumb: row => (row.cover_url ? { img: row.cover_url } : { text: row.code, mono: true }),
     sub: row => `${row.code} · /services/${row.slug}`,
     group: row => HUE_LABEL[row.hue] || row.hue,
     price: row => ({ kind: 'soon', label: row.tab || row.name }),
@@ -178,16 +224,17 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
       <Field label="Typical starting scope" error={errors.scope} hint="On the card and at the top of the service page."><textarea rows={3} value={form.scope} onChange={event => set('scope', event.target.value)} aria-invalid={!!errors.scope} /></Field>
       <Field label="Main cost factors" hint="One sentence, separated by commas: “Page count, forms, CMS and integrations.” The page turns it into a list."><textarea rows={3} value={form.factors} onChange={event => set('factors', event.target.value)} /></Field>
     </section>
+    <CoverCard form={form} set={set} folder={`website/services/${form.slug}`} what="service" />
   </>;
 }
 
 const websiteServices = {
   key: 'website-services', seo: 'web-services', site: 'website', table: 'web_services', label: 'Services', singular: 'service', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Price',
-  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'scope', 'factors', 'featured', 'status', 'sort_order'],
+  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'scope', 'factors', 'cover_url', 'cover_alt', 'featured', 'status', 'sort_order'],
   blank: ctx => {
     const division = ctx?.divisions?.[0]?.slug || '';
-    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', scope: '', factors: '', featured: false, status: 'draft', sort_order: 0 };
+    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', scope: '', factors: '', cover_url: '', cover_alt: '', featured: false, status: 'draft', sort_order: 0 };
   },
   loadContext: async () => {
     const [divisions, codes] = await Promise.all([webDivisions(), supabase.from('web_services').select('code')]);
@@ -205,17 +252,17 @@ const websiteServices = {
   toPayload: form => ({
     ...commonPayload(form, 'name'), code: form.code.trim(), division: form.division,
     price_from: int(form.price_from) || 0, price_to: Math.max(int(form.price_to) || 0, int(form.price_from) || 0),
-    open_ended: Boolean(form.open_ended), basis: form.basis.trim(), scope: form.scope.trim(), factors: form.factors.trim(),
+    open_ended: Boolean(form.open_ended), basis: form.basis.trim(), scope: form.scope.trim(), factors: form.factors.trim(), ...coverPayload(form),
   }),
   duplicate: (copy, ctx) => ({ ...copy, code: nextWebCode(ctx, copy.division) }),
   Form: WebServiceForm,
   Preview: ({ form, ctx }) => <div className="adm-preview-card">
-    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}><b>{form.code || 'CODE'}</b><i>{webDivision(ctx, form.division)?.tab || 'Category'}</i></div>
+    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}>{form.cover_url ? <SiteImg src={form.cover_url} alt="" /> : <b>{form.code || 'CODE'}</b>}<i>{webDivision(ctx, form.division)?.tab || 'Category'}</i></div>
     <div className="adm-preview-body"><b>{form.name || 'Untitled service'}</b><p>{form.scope || 'Starting scope appears here.'}</p></div>
     <div className="adm-preview-foot"><span className="adm-price is-paid">From {rm(form.price_from)}</span><span className="adm-preview-btn">View details</span></div>
   </div>,
   row: {
-    thumb: row => ({ text: row.code, mono: true }),
+    thumb: row => (row.cover_url ? { img: row.cover_url } : { text: row.code, mono: true }),
     sub: row => `${row.code} · /${row.slug}`,
     group: (row, ctx) => webDivisionName(ctx, row.division),
     price: row => ({ kind: 'paid', label: `From ${rm(row.price_from)}` }),
@@ -230,12 +277,19 @@ const STAGE_LABEL = Object.fromEntries(PRODUCT_STAGES);
 const PRODUCT_GROUPS = ['Omni Apps', 'Personal Digital Experience', 'Business Operating Systems', 'Influence Discovery & Collaboration', 'Personal Identity & Self-Understanding'];
 const APP_CATEGORIES_WEB = ['Work & Organisation', 'Business Management', 'Creative Production', 'Technical & Data', 'Information & Operations', 'Intelligence Layer'];
 const SHOT_SIZE = { ratio: [2400, 1588], label: '≈3:2', size: [2400, 1588], note: 'A browser-framed screenshot of the live site.' };
+// Where a product can be downloaded or opened. The website shows a button for each (components/products/DownloadButtons.tsx).
+export const DOWNLOAD_PLATFORMS = [['google-play', 'Google Play'], ['app-store', 'App Store (iPhone, iPad)'], ['windows', 'Windows'], ['macos', 'macOS'], ['linux', 'Linux'], ['web', 'Web app'], ['other', 'Other download']];
+const LEGAL_PLACEHOLDER = {
+  privacy_policy: 'What the app collects, why, where it is stored, who it is shared with, how long it is kept, and how to ask for it to be deleted. Type “/” for headings.',
+  terms: 'Who may use it, accounts, payments and refunds, acceptable use, liability, ending the service and the governing law (Malaysia). Type “/” for headings.',
+};
 
 const websiteProducts = {
   key: 'website-products', seo: 'web-products', site: 'website', table: 'web_products', label: 'Products', singular: 'product', titleKey: 'name',
   groupHeader: 'Group', priceHeader: 'Stage',
-  columns: ['slug', 'name', 'product_group', 'category', 'kind', 'positioning', 'stage', 'stage_confirmed', 'url', 'logo_url', 'shot_url', 'has_page', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', name: '', product_group: 'Omni Apps', category: 'Work & Organisation', kind: '', positioning: '', stage: 'concept', stage_confirmed: false, url: '', logo_url: '', shot_url: '', has_page: false, featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'name', 'product_group', 'category', 'kind', 'positioning', 'stage', 'stage_confirmed', 'url', 'logo_url', 'shot_url', 'has_page', 'downloads', 'privacy_policy', 'terms', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', product_group: 'Omni Apps', category: 'Work & Organisation', kind: '', positioning: '', stage: 'concept', stage_confirmed: false, url: '', logo_url: '', shot_url: '', has_page: false, downloads: [], privacy_policy: '', terms: '', featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ downloads: Array.isArray(row?.downloads) ? row.downloads : [], privacy_policy: row?.privacy_policy || '', terms: row?.terms || '' }),
   loadContext: async () => ({
     groups: await distinct('web_products', 'product_group', PRODUCT_GROUPS),
     categories: await distinct('web_products', 'category', APP_CATEGORIES_WEB),
@@ -244,12 +298,15 @@ const websiteProducts = {
     const errors = commonChecks(form, 'name');
     if (!form.positioning.trim()) errors.positioning = 'Add one line on what it is for.';
     if (form.url?.trim() && !isHttpUrl(form.url)) errors.url = 'Start the link with https://';
+    if (badLink(form.downloads)) errors.downloads = 'Start every download link with https://';
+    if ((form.privacy_policy.trim() || form.terms.trim() || cleanLinks(form.downloads).length) && !form.has_page) errors.has_page = 'Turn on “Own product page”: the download buttons and legal pages live on it.';
     return errors;
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), product_group: form.product_group.trim() || 'Omni Apps',
     category: form.product_group === 'Omni Apps' ? form.category.trim() : '', kind: form.kind.trim(), positioning: form.positioning.trim(),
     stage: form.stage, stage_confirmed: Boolean(form.stage_confirmed), url: nil(form.url), logo_url: nil(form.logo_url), shot_url: nil(form.shot_url), has_page: Boolean(form.has_page),
+    downloads: cleanLinks(form.downloads), privacy_policy: form.privacy_policy.trim(), terms: form.terms.trim(),
   }),
   Form: ({ form, set, errors, ctx, setTitle, setSlug }) => {
     const isApp = form.product_group === 'Omni Apps';
@@ -269,6 +326,7 @@ const websiteProducts = {
         <SelectField label="Stage" value={form.stage} options={PRODUCT_STAGES} onChange={value => set('stage', value)} />
         <Switch label="Stage confirmed" hint="Leave off until the stage is checked. A note for you; the site shows the stage either way." checked={form.stage_confirmed} onChange={value => set('stage_confirmed', value)} />
         <Switch label="Own product page" hint={`On: /products/${form.slug || 'slug'}. Off: a card on /products only.`} checked={form.has_page} onChange={value => set('has_page', value)} />
+        {errors.has_page && <p className="adm-error" role="alert">{errors.has_page}</p>}
         <Field label="Website" error={errors.url} hint="Optional. The live product site."><input type="url" value={form.url || ''} onChange={event => set('url', event.target.value)} placeholder="https://" aria-invalid={!!errors.url} /></Field>
       </section>
       <section className="adm-card">
@@ -276,6 +334,19 @@ const websiteProducts = {
         <UploadField label="Logo" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`website/products/${form.slug}`} size={IMAGE_SIZES.logo} />
         {!isApp && <UploadField label="Screenshot" bucket="covers" value={form.shot_url} onChange={value => set('shot_url', value)} folder={`website/products/${form.slug}`} size={SHOT_SIZE} />}
       </section>
+      <section className="adm-card">
+        <h2>Download and open</h2>
+        <p className="adm-note">A button for each on the product page: Google Play, App Store, Windows, macOS, Linux or the web app. Use the store's public link, or a direct download (.exe, .msi, .dmg, .AppImage, .deb).</p>
+        {errors.downloads && <p className="adm-error" role="alert">{errors.downloads}</p>}
+        <PlatformLinks label="Download links" add="Add download link" platforms={DOWNLOAD_PLATFORMS} value={form.downloads} onChange={value => set('downloads', value)} placeholder="https://play.google.com/store/apps/details?id=…" />
+      </section>
+      {[['privacy_policy', 'Privacy policy', 'privacy'], ['terms', 'Terms and conditions', 'terms']].map(([key, title, path]) => <section className="adm-card" key={key}>
+        <h2>{title}</h2>
+        <p className="adm-note">Published at /products/{form.slug || 'slug'}/{path} and linked from the product page. App stores ask for these links. Empty = no page.</p>
+        <Suspense fallback={<div className="bl-editor is-loading" aria-busy="true">Loading the editor…</div>}>
+          <ContentEditor value={form[key]} onChange={md => set(key, md)} folder={`website/products/${form.slug || 'new'}`} placeholder={LEGAL_PLACEHOLDER[key]} />
+        </Suspense>
+      </section>)}
     </>;
   },
   Preview: ({ form }) => <div className="adm-preview-card adm-preview-app">
@@ -436,19 +507,24 @@ const websiteAbout = {
 };
 
 // ---- Team ----------------------------------------------------------------------
+// Where people can reach or follow a team member. Shown as buttons on /team/<slug> and in the page's markup (sameAs).
+export const SOCIAL_PLATFORMS = [['linkedin', 'LinkedIn'], ['github', 'GitHub'], ['instagram', 'Instagram'], ['x', 'X (Twitter)'], ['facebook', 'Facebook'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['threads', 'Threads'], ['behance', 'Behance'], ['dribbble', 'Dribbble'], ['website', 'Website'], ['email', 'Email']];
+
 const teamInitials = name => name.trim().split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
 const websiteTeam = {
   key: 'website-team', seo: 'web-team', site: 'website', table: 'web_team', label: 'Team', singular: 'person', titleKey: 'name',
   groupHeader: 'Role', priceHeader: '',
-  columns: ['slug', 'name', 'initials', 'role', 'bio', 'photo_url', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', name: '', initials: '', role: '', bio: '', photo_url: '', featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'name', 'initials', 'role', 'bio', 'photo_url', 'links', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', initials: '', role: '', bio: '', photo_url: '', links: [], featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ links: Array.isArray(row?.links) ? row.links : [] }),
   validate: form => {
     const errors = commonChecks(form, 'name');
     if (!form.role.trim()) errors.role = 'Add the role.';
+    if (badLink(form.links)) errors.links = 'Start every link with https://, and check the email address.';
     return errors;
   },
-  toPayload: form => ({ ...commonPayload(form, 'name'), initials: (form.initials.trim() || teamInitials(form.name)).slice(0, 3), role: form.role.trim(), bio: form.bio.trim(), photo_url: nil(form.photo_url) }),
+  toPayload: form => ({ ...commonPayload(form, 'name'), initials: (form.initials.trim() || teamInitials(form.name)).slice(0, 3), role: form.role.trim(), bio: form.bio.trim(), photo_url: nil(form.photo_url), links: cleanLinks(form.links) }),
   Form: ({ form, set, errors, setTitle, setSlug }) => <>
     <section className="adm-card">
       <h2>Person</h2>
@@ -463,6 +539,12 @@ const websiteTeam = {
     <section className="adm-card">
       <h2>Photo</h2>
       <UploadField label="Photo (optional)" kind="logo" bucket="covers" value={form.photo_url} onChange={value => set('photo_url', value)} folder={`website/team/${form.slug}`} size={IMAGE_SIZES.logo} />
+    </section>
+    <section className="adm-card">
+      <h2>Social and contact links</h2>
+      <p className="adm-note">Buttons on the person's page, so visitors can connect or get in touch. Google also uses them to tie the profiles to this person. Only public work profiles the person agreed to share.</p>
+      {errors.links && <p className="adm-error" role="alert">{errors.links}</p>}
+      <PlatformLinks label="Links" add="Add link" platforms={SOCIAL_PLATFORMS} value={form.links} onChange={value => set('links', value)} placeholder="https://www.linkedin.com/in/…" />
     </section>
   </>,
   Preview: ({ form }) => <div className="adm-preview-card adm-preview-app">

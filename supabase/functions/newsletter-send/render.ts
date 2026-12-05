@@ -8,8 +8,8 @@ export type Issue = { id: string; subject: string; preheader: string; body: stri
 export type Subscriber = { id: string; email: string; lang: Lang; token: string };
 export type Item = { title: string; kind: string; text: string; url: string; cta: string; image: string | null };
 
-// Cards an issue can carry: the website's products and services (the admin's Website group).
-const TABLES: Record<string, string> = { product: 'web_products', service: 'web_services' };
+// Cards an issue can carry: the website's products, services and portfolio projects (the admin's Website group).
+const TABLES: Record<string, string> = { product: 'web_products', service: 'web_services', project: 'web_projects' };
 const CALLOUT: Record<Lang, Record<string, string>> = { en: { tip: 'Tip', note: 'Note', warning: 'Warning' }, ms: { tip: 'Tip', note: 'Nota', warning: 'Amaran' } };
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -17,6 +17,7 @@ const rm = (n: unknown) => `RM${Number(n || 0).toLocaleString('en-MY')}`;
 
 function shape(type: string, row: Record<string, unknown>): Item {
   const slug = s(row.slug);
+  if (type === 'project') return { title: s(row.name), kind: s(row.client) || 'Case study', text: s(row.summary), url: `${SITE}/portfolio/${slug}`, cta: 'See the project', image: s(row.image_url) || null };
   if (type === 'service') return { title: s(row.name), kind: `Service · from ${rm(row.price_from)}`, text: s(row.scope), url: `${SITE}/services/${s(row.division)}/${slug}`, cta: 'Get a quote', image: null };
   const url = row.has_page ? `${SITE}/products/${slug}` : s(row.url) || `${SITE}/products`;
   return { title: s(row.name), kind: s(row.kind) || 'Product', text: s(row.positioning), url, cta: 'See the product', image: s(row.logo_url) || null };
@@ -24,7 +25,7 @@ function shape(type: string, row: Record<string, unknown>): Item {
 
 const parseAttrs = (raw = '') => Object.fromEntries([...raw.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
 
-/** Products and services used in the body, keyed "type:slug" (published only). */
+/** Products, services and projects used in the body, keyed "type:slug" (published only). */
 export async function loadItems(db: SupabaseClient, body: string) {
   const wanted = [...body.matchAll(/:::product\s+\{([^}]*)\}/g)].map(m => parseAttrs(m[1])).filter(a => TABLES[a.type] && a.slug);
   const items = new Map<string, Item>();

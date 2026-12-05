@@ -1,4 +1,4 @@
-// Modal list of the website's products and services to put in an article.
+// Modal list of the website's products, services and portfolio projects to put in an article or page.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../ui/shared';
 import { loadCatalog, PRODUCT_TYPES } from './catalog';
@@ -42,10 +42,10 @@ export default function ProductPicker({ title = 'Add a product', onPick, onClose
         </div>
         <label className="adm-search bl-picker-search">
           <Icon name="search" />
-          <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown} placeholder="Search products and services…" aria-label="Search products" />
+          <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown} placeholder="Search products, services and projects…" aria-label="Search products, services and projects" />
         </label>
         <div className="adm-seg bl-picker-types" role="radiogroup" aria-label="Type">
-          {[['all', 'All'], ...Object.entries(PRODUCT_TYPES).map(([key, def]) => [key, `${def.label}s`])].map(([key, label]) => (
+          {[['all', 'All'], ...Object.entries(PRODUCT_TYPES).map(([key, def]) => [key, def.label === 'Portfolio' ? def.label : `${def.label}s`])].map(([key, label]) => (
             <button key={key} type="button" role="radio" aria-checked={type === key} className={type === key ? 'active' : ''} onClick={() => setType(key)}>{label}</button>
           ))}
         </div>

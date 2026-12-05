@@ -1,5 +1,5 @@
 // TipTap pieces for the blog editor. The custom blocks round-trip through Markdown:
-//   :::product {type="service" slug="x"} :::       (atom: a card for a website product or service)
+//   :::product {type="service" slug="x"} :::       (atom: a card for a website product, service or portfolio project)
 //   :::callout {type="tip"}\n…\n:::                 (container with rich content)
 //   :::embed {url="…" caption="…"} :::           (atom: a YouTube video or social post, see embeds.js)
 import { Node, Extension, mergeAttributes, createAtomBlockMarkdownSpec, createBlockMarkdownSpec } from '@tiptap/core';
@@ -27,7 +27,7 @@ function ProductView({ node, deleteNode, selected, extension, getPos }) {
         : item === null ? (
           <div className="bl-product-body">
             <strong>Missing product</strong>
-            <span className="bl-muted">{PRODUCT_TYPES[type]?.label || type} “{slug}” is not in the website's products or services. It will not show on the site.</span>
+            <span className="bl-muted">{PRODUCT_TYPES[type]?.label || type} “{slug}” is not in the website's products, services or portfolio. It will not show on the site.</span>
           </div>
         ) : (
           <>
@@ -181,7 +181,7 @@ export const SLASH_ITEMS = [
   { id: 'code', title: 'Code', hint: 'Code block', icon: 'code', keys: 'code snippet', run: c => c.toggleCodeBlock() },
   { id: 'hr', title: 'Divider', hint: 'Horizontal line', glyph: '—', keys: 'divider line hr separator', run: c => c.setHorizontalRule() },
   { id: 'image', title: 'Image', hint: 'Upload a picture', icon: 'image', keys: 'image picture photo upload', ui: 'image' },
-  { id: 'product', title: 'Product', hint: 'Card for one of our products or services', icon: 'tag', keys: 'product sell buy service cta card', ui: 'product' },
+  { id: 'product', title: 'Product, service or project', hint: 'Card for a product, service or portfolio project', icon: 'tag', keys: 'product sell buy service portfolio project work case cta card', ui: 'product' },
   { id: 'embed', title: 'Video or post', hint: 'YouTube video, or a post from Instagram, Facebook, Threads, LinkedIn or TikTok', icon: 'play', keys: 'embed video youtube social post instagram facebook threads linkedin tiktok twitter x reel', ui: 'embed' },
   { id: 'faq', title: 'FAQ section', hint: 'H2 “FAQ” and a first question', icon: 'message', keys: 'faq questions', ui: 'faq' },
 ];

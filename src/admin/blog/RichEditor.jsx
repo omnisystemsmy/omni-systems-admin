@@ -226,7 +226,7 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
       <input ref={fileRef} type="file" accept={IMAGE_TYPES.join(',')} hidden onChange={e => { const f = e.target.files?.[0]; if (f) uploadImage(f); e.target.value = ''; }} />
       {embedPicker && <EmbedPicker initialUrl={embedPicker.url || ''} title={embedPicker.pos != null ? 'Change the video or post' : 'Add a video or post'}
         onPick={chooseEmbed} onClose={() => { setEmbedPicker(null); editor.commands.focus(); }} />}
-      {picker && <ProductPicker title={picker.pos != null ? 'Change product' : 'Add a product card'} onPick={chooseProduct} onClose={() => { setPicker(null); editor.commands.focus(); }} />}
+      {picker && <ProductPicker title={picker.pos != null ? 'Change card' : 'Add a product, service or project card'} onPick={chooseProduct} onClose={() => { setPicker(null); editor.commands.focus(); }} />}
     </div>
   );
 });
