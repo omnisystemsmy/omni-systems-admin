@@ -97,7 +97,7 @@ const CATEGORY_OPTIONS = ['Ebooks', 'Infographics', 'Cheat Sheets'];
 const LEVEL_OPTIONS = ['Beginner', 'Intermediate', 'Advanced'];
 
 const resources = {
-  key: 'resources', site: 'hub', table: 'products', label: 'Resources', singular: 'resource', titleKey: 'title',
+  key: 'resources', seo: 'resources', site: 'hub', table: 'products', label: 'Resources', singular: 'resource', titleKey: 'title',
   groupHeader: 'Category', priceHeader: 'Price',
   columns: ['title', 'slug', 'type', 'category', 'description', 'tags', 'pages', 'mark', 'cover_url', 'file_url', 'file_type', 'download_name', 'price', 'currency', 'buy_url', 'featured', 'status', 'sort_order'],
   blank: () => ({ title: '', slug: '', type: 'Ebook', category: 'Ebooks', description: '', tags: [], pages: '', mark: '', cover_url: '', file_url: '', file_type: '', download_name: '', price: '', currency: 'MYR', buy_url: '', featured: false, status: 'draft', sort_order: 0, _availability: 'free' }),
@@ -142,7 +142,7 @@ const resources = {
 };
 
 const courses = {
-  key: 'courses', site: 'hub', table: 'courses', label: 'Courses', singular: 'course', titleKey: 'title',
+  key: 'courses', seo: 'courses', site: 'hub', table: 'courses', label: 'Courses', singular: 'course', titleKey: 'title',
   groupHeader: 'Level', priceHeader: 'Price',
   columns: ['title', 'slug', 'level', 'description', 'topics', 'cover_url', 'price', 'currency', 'buy_url', 'featured', 'status', 'sort_order'],
   blank: () => ({ title: '', slug: '', level: 'Beginner', description: '', topics: [], cover_url: '', price: '', currency: 'MYR', buy_url: '', featured: false, status: 'draft', sort_order: 0, _availability: 'soon' }),
@@ -181,7 +181,7 @@ const courses = {
 const APP_CATEGORIES = ['AI and Automation', 'Business', 'Creativity and Design', 'Communication', 'Utilities', 'Data and Documents', 'Learning'];
 
 const apps = {
-  key: 'apps', site: 'hub', table: 'apps', label: 'Apps', singular: 'app', titleKey: 'name',
+  key: 'apps', seo: 'apps', site: 'hub', table: 'apps', label: 'Apps', singular: 'app', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Availability',
   columns: ['name', 'slug', 'description', 'category', 'logo_url', 'availability', 'app_url', 'featured', 'status', 'sort_order'],
   blank: () => ({ name: '', slug: '', description: '', category: 'Utilities', logo_url: '', availability: 'coming-soon', app_url: '', featured: false, status: 'draft', sort_order: 0 }),
@@ -313,7 +313,7 @@ function ServiceForm({ form, set, setForm, errors, ctx, setCtx, setTitle, setSlu
 }
 
 const services = {
-  key: 'services', site: 'hub', table: 'services', label: 'Services', singular: 'service', titleKey: 'name',
+  key: 'services', seo: 'services', site: 'hub', table: 'services', label: 'Services', singular: 'service', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Price',
   columns: ['code', 'slug', 'division', 'name', 'short_description', 'overview', 'cover_url', 'capabilities', 'deliverables', 'suitable_for', 'scope_considerations', 'related_services', 'price_from', 'currency', 'featured', 'status', 'sort_order'],
   blank: ctx => {
@@ -412,7 +412,7 @@ const detailGaps = d => [
 ].filter(Boolean);
 
 const projects = {
-  key: 'projects', site: 'portfolio', table: 'projects', label: 'Projects', singular: 'project', titleKey: 'name',
+  key: 'projects', seo: 'projects', site: 'portfolio', table: 'projects', label: 'Projects', singular: 'project', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Stage',
   columns: ['name', 'slug', 'category', 'stage', 'description', 'summary', 'technologies', 'cover_url', 'live_url', 'details', 'featured', 'status', 'sort_order'],
   blank: () => ({ name: '', slug: '', category: 'Websites', stage: 'In development', description: '', summary: '', technologies: [], cover_url: '', live_url: '', details: readDetails({}), featured: false, status: 'draft', sort_order: 0 }),

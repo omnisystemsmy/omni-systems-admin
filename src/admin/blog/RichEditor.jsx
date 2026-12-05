@@ -25,7 +25,7 @@ const TEXT_MENU = { placement: 'top', offset: 8 };
 const IMAGE_MENU = { placement: 'bottom', offset: 8 };
 const MARKS = ['bold', 'italic', 'strike', 'code', 'link', 'blockquote'];
 
-const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'draft' }, ref) {
+const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'draft', uploadRoot = 'blog', placeholder }, ref) {
   const [slash, setSlash] = useState(null);
   const [picker, setPicker] = useState(null); // { pos?: number } when open
   const [embedPicker, setEmbedPicker] = useState(null); // { pos?, url? } when open
@@ -48,7 +48,7 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
       Image.configure({ inline: false, allowBase64: false }),
       Placeholder.configure({
         includeChildren: false,
-        placeholder: ({ node }) => (node.type.name === 'heading' ? `Heading ${node.attrs.level}` : 'Write, or type “/” for headings, images, products, videos…'),
+        placeholder: ({ node }) => (node.type.name === 'heading' ? `Heading ${node.attrs.level}` : placeholder || 'Write, or type “/” for headings, images, products, videos…'),
       }),
       CharacterCount,
       ProductNode.configure({ onEdit: pos => setPicker({ pos }) }),
@@ -92,7 +92,7 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
     if (!editor) return;
     setUploading(n => n + 1);
     try {
-      const src = await uploadFile('covers', file, `blog/${folderRef.current || 'draft'}`);
+      const src = await uploadFile('covers', file, `${uploadRoot}/${folderRef.current || 'draft'}`);
       const alt = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').replace(/\b(img|image|screenshot|photo)\b\s*\d*/gi, '').trim();
       const chain = editor.chain().focus();
       (at != null ? chain.insertContentAt(at, { type: 'image', attrs: { src, alt } }) : chain.setImage({ src, alt })).run();

@@ -652,3 +652,15 @@
   .adm-shell .adm-form-grid { grid-template-columns:1fr; }
   .adm-shell .adm-form-side { position:static; }
 }
+
+/* Item SEO (ItemSeo.jsx): About section, FAQ and the SEO side card */
+.adm-card-intro { margin:-8px 0 0; color:var(--fg-2); font-size:13px; line-height:1.55; }
+.adm-content-editor { padding:6px 18px 18px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--bg); }
+.adm-content-editor .bl-prose { min-height:240px; font-size:16px; }
+.adm-seo-card .adm-field { margin:0; }
+.adm-seo-card .bl-checks ul { margin:0; padding:0; list-style:none; }
+.adm-row-title small .bl-score-badge { gap:4px; font-size:11px; vertical-align:middle; }
+.adm-row-title small .bl-score-badge svg { width:16px; height:16px; }
+/* .adm-card h2 is the card's small label: headings typed in the About editor keep the article look. */
+.adm-card .adm-content-editor .bl-prose h2 { margin-top:1.6em; color:var(--fg); font-family:inherit; font-size:24px; font-weight:700; letter-spacing:-.02em; text-transform:none; }
+.adm-card .adm-content-editor .bl-prose > h2:first-child { margin-top:.6em; }

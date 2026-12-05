@@ -13,6 +13,9 @@ const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load i
 const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
 const Newsletter = React.lazy(() => import('./blog/Newsletter')); // /blog/newsletter: write and send newsletters
 import { CommandPalette, NAV, Notifications } from './chrome';
+import { SEO_BLANK, seoColumns, seoPayload, itemScore, SeoCard, ContentCard, FaqCard } from './ItemSeo.jsx';
+import { ScoreBadge } from './SeoUi';
+import { requestHubRebuild } from './deploy';
 import './admin.css';
 
 // ---------------------------------------------------------------------------
@@ -20,6 +23,14 @@ import './admin.css';
 // ---------------------------------------------------------------------------
 let leaveGuard = null; // set by the editor while it has unsaved changes
 const setLeaveGuard = guard => { leaveGuard = guard; };
+
+// Entities with `seo` (hub items, projects) also carry the SEO fields, About section and FAQ (ItemSeo.jsx).
+const SEO_HAS_CONTENT = entity => seoColumns(entity.seo).includes('content');
+const columnsOf = entity => (entity.seo ? [...entity.columns, ...seoColumns(entity.seo)] : entity.columns);
+const blankOf = (entity, ctx) => (entity.seo ? { ...SEO_BLANK, ...entity.blank(ctx) } : entity.blank(ctx));
+const payloadOf = (entity, form) => (entity.seo ? { ...entity.toPayload(form), ...seoPayload(entity.seo, form) } : entity.toPayload(form));
+// The hub prerenders its pages at build time, so a change to a live item asks for a rebuild.
+const affectsHub = (entity, ...rows) => entity.site === 'hub' && rows.some(r => r?.status === 'published');
 
 function useAdminPath() {
   const [path, setPath] = useState(() => window.location.pathname.replace(/\/$/, ''));
@@ -265,7 +276,7 @@ function ListView({ entity }) {
   const counts = useMemo(() => ({ all: rows.length, published: rows.filter(r => r.status === 'published').length, draft: rows.filter(r => r.status === 'draft').length }), [rows]);
 
   const duplicate = async row => {
-    let copy = Object.fromEntries(entity.columns.map(column => [column, row[column]]));
+    let copy = Object.fromEntries(columnsOf(entity).map(column => [column, row[column]]));
     const taken = new Set(rows.map(r => r.slug));
     let slug = `${row.slug}-copy`; let n = 2;
     while (taken.has(slug)) slug = `${row.slug}-copy-${n++}`;
@@ -283,6 +294,7 @@ function ListView({ entity }) {
     setBusy(false);
     if (deleteError) { toast(friendlyError(deleteError), 'error'); return; }
     toast(`Deleted “${title(pendingDelete)}”.`);
+    if (affectsHub(entity, pendingDelete)) requestHubRebuild();
     setPendingDelete(null);
     reload();
   };
@@ -307,7 +319,7 @@ function ListView({ entity }) {
           const price = entity.row.price(row);
           return <div className="adm-row" role="listitem" key={row.id}>
             <Link to={`/${entity.key}/${row.id}`} className="adm-thumb-link" tabIndex={-1} aria-hidden="true"><Thumb thumb={entity.row.thumb(row)} /></Link>
-            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</small></div>
+            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{entity.seo && <><ScoreBadge score={itemScore(entity.seo, row, ctx)} /> · </>}{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</small></div>
             <span className="adm-cell-muted">{entity.row.group(row, ctx)}</span>
             <span className={`adm-price is-${price.kind}`}>{price.label}</span>
             <span><span className={`adm-pill is-${row.status}`}>{row.status === 'published' ? 'Published' : 'Draft'}</span></span>
@@ -329,9 +341,9 @@ function ListView({ entity }) {
 // Editor
 // ---------------------------------------------------------------------------
 function toForm(entity, row, ctx) {
-  const base = entity.blank(ctx);
+  const base = blankOf(entity, ctx);
   const form = { ...base };
-  for (const column of entity.columns) {
+  for (const column of columnsOf(entity)) {
     const value = row?.[column];
     form[column] = value === null || value === undefined ? base[column] : value;
   }
@@ -362,7 +374,7 @@ function EditView({ entity, id }) {
       if (!active) return;
       setCtx(context);
       if (!isNew && (result.error || !result.data)) { setLoadError(result.error ? friendlyError(result.error) : `This ${entity.singular} no longer exists.`); return; }
-      const next = isNew ? entity.blank(context) : toForm(entity, result.data, context);
+      const next = isNew ? blankOf(entity, context) : toForm(entity, result.data, context);
       setRow(result.data); setForm(next);
       initialRef.current = JSON.stringify(next);
     })();
@@ -388,7 +400,7 @@ function EditView({ entity, id }) {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) { toast('Check the highlighted fields.', 'error'); return; }
     setSaving(true);
-    const payload = entity.toPayload(form);
+    const payload = payloadOf(entity, form);
     const query = isNew ? supabase.from(entity.table).insert(payload) : supabase.from(entity.table).update(payload).eq('id', id);
     const { data, error } = await query.select().single();
     setSaving(false);
@@ -401,6 +413,7 @@ function EditView({ entity, id }) {
     initialRef.current = JSON.stringify(next);
     leaveGuard = null;
     toast(data.status === 'published' ? `Saved and live on the ${SITES[entity.site].label.toLowerCase()}.` : 'Saved as draft.');
+    if (affectsHub(entity, row, data)) requestHubRebuild();
     if (isNew) navigate(`/${entity.key}/${data.id}`, { replace: true });
   };
 
@@ -419,6 +432,7 @@ function EditView({ entity, id }) {
     if (error) { toast(friendlyError(error), 'error'); return; }
     leaveGuard = null;
     toast(`Deleted “${row[titleKey]}”.`);
+    if (affectsHub(entity, row)) requestHubRebuild();
     navigate(`/${entity.key}`, { replace: true });
   };
 
@@ -435,7 +449,11 @@ function EditView({ entity, id }) {
     </div>
 
     <div className="adm-form-grid">
-      <div className="adm-form-main"><Form {...{ form, set, setForm, errors, ctx, setCtx, isNew, setTitle, setSlug }} /></div>
+      <div className="adm-form-main">
+        <Form {...{ form, set, setForm, errors, ctx, setCtx, isNew, setTitle, setSlug }} />
+        {entity.seo && SEO_HAS_CONTENT(entity) && <ContentCard form={form} set={set} folder={`${entity.key}/${form.slug || 'draft'}`} />}
+        {entity.seo && <FaqCard form={form} set={set} />}
+      </div>
       <aside className="adm-form-side">
         <section className="adm-card">
           <h2>Publishing</h2>
@@ -444,6 +462,7 @@ function EditView({ entity, id }) {
           <Field label="Position" hint="Lower numbers show first."><input type="number" value={form.sort_order} onChange={event => set('sort_order', event.target.value)} /></Field>
           {!isNew && row && <dl className="adm-meta"><div><dt>Created</dt><dd>{fmtDate(row.created_at)}</dd></div><div><dt>Updated</dt><dd>{fmtDate(row.updated_at)}</dd></div></dl>}
         </section>
+        {entity.seo && <SeoCard kindKey={entity.seo} form={form} set={set} ctx={ctx} />}
         <section className="adm-card adm-preview"><h2>Preview</h2><Preview form={form} ctx={ctx} /></section>
         {!isNew && <button className="adm-delete-link" type="button" onClick={() => setConfirmDelete(true)}><Icon name="trash" /> Delete {entity.singular}</button>}
       </aside>

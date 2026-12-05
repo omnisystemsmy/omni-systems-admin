@@ -11,6 +11,7 @@ import RichEditor from './RichEditor';
 import ProductPicker from './ProductPicker';
 import { loadCatalog, findItem, PRODUCT_TYPES } from './catalog';
 import { analyse, scoreLabel, slugify, readingMinutes, TITLE_RANGE, DESC_RANGE } from './seo';
+import { ScoreBadge, ScoreSummary, Counter, SerpPreview, SeoChecks } from '../SeoUi';
 import { BlogPerformance, RowMetrics, StatsPanel, metricsOf, useBlogStats } from './Stats';
 import './blog.css';
 
@@ -146,22 +147,6 @@ function List({ blog, Link }) {
     </div>}
     {confirm && <ConfirmDialog title="Delete this article?" text={`“${confirm.title}” will be removed from the blog. This cannot be undone.`} busy={busy} onConfirm={remove} onCancel={() => setConfirm(null)} />}
   </>;
-}
-
-function ScoreBadge({ score }) {
-  return <span className={`bl-score-badge ${score >= 80 ? 'is-great' : score >= 60 ? 'is-good' : 'is-low'}`} title={`SEO score ${score}/100: ${scoreLabel(score)}`}>
-    <ScoreRing score={score} size={22} stroke={3} /> <b>{score}</b>
-  </span>;
-}
-
-function ScoreRing({ score, size = 64, stroke = 6 }) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  return <svg className="bl-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-    <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="bl-ring-track" />
-    <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="bl-ring-value" strokeLinecap="round"
-      strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-  </svg>;
 }
 
 /* ====================================================================== */
@@ -451,15 +436,6 @@ function Cover({ form, set }) {
 
 /* ---------- SEO ---------- */
 
-const CHECK_ICON = { good: 'check', ok: 'alert', bad: 'close' };
-
-function Counter({ value, range }) {
-  const n = [...value].length;
-  const pct = Math.min(100, (n / range[1]) * 100);
-  const status = !n ? 'bad' : n >= range[0] && n <= range[1] ? 'good' : 'ok';
-  return <span className={`bl-counter is-${status}`}><i style={{ width: `${(pct * 0.48).toFixed(1)}px` }} /><b>{n}/{range[1]}</b></span>;
-}
-
 // The portfolio draws each article's share image from its title (/blog/<slug>/og.png). Shown for live articles;
 // v follows the last save so the preview refreshes after an update.
 function ShareCard({ post, live, dirty }) {
@@ -477,28 +453,15 @@ function ShareCard({ post, live, dirty }) {
 function SeoPanel({ form, set, seo, post, live, dirty }) {
   const title = form.seo_title || form.title || 'Article title';
   const desc = form.seo_description || form.excerpt || 'Add a meta description: one or two sentences that make people want to click.';
-  const groups = useMemo(() => {
-    const map = new Map();
-    seo.checks.forEach(c => { if (!map.has(c.group)) map.set(c.group, []); map.get(c.group).push(c); });
-    return [...map];
-  }, [seo.checks]);
   return <div className="bl-panel">
-    <div className="bl-score">
-      <ScoreRing score={seo.score} />
-      <div><b>{seo.score}<small>/100</small></b><span>{scoreLabel(seo.score)}</span></div>
-      <p>Fix the crosses first. A score of 80+ gives the article a strong start in Google.</p>
-    </div>
+    <ScoreSummary score={seo.score} text="Fix the crosses first. A score of 80+ gives the article a strong start in Google." />
 
     <label className="adm-field"><span>Focus keyword</span>
       <input value={form.focus_keyword} onChange={e => set('focus_keyword', e.target.value)} placeholder="e.g. website cost malaysia" />
       <small>The phrase people type into Google that this article answers.</small>
     </label>
 
-    <div className="bl-serp" aria-label="Google preview">
-      <span className="bl-serp-site"><i>Y</i><span><b>Yusuf Aiman</b><small>{displayUrl(form.slug, form.lang)}</small></span></span>
-      <span className="bl-serp-title">{title.length > 62 ? `${title.slice(0, 60)}…` : title}</span>
-      <span className="bl-serp-desc">{desc.length > 160 ? `${desc.slice(0, 157)}…` : desc}</span>
-    </div>
+    <SerpPreview url={displayUrl(form.slug, form.lang)} title={title} description={desc} />
 
     <label className="adm-field"><span className="bl-label-row">SEO title <Counter value={form.seo_title || form.title} range={TITLE_RANGE} /></span>
       <input value={form.seo_title} onChange={e => set('seo_title', e.target.value.slice(0, 120))} placeholder={form.title || 'Defaults to the article title'} />
@@ -509,14 +472,7 @@ function SeoPanel({ form, set, seo, post, live, dirty }) {
 
     <ShareCard post={post} live={live} dirty={dirty} />
 
-    {groups.map(([group, checks]) => <div className="bl-checks" key={group}>
-      <h3>{group}</h3>
-      <ul>{checks.map(c => <li key={c.id} className={`is-${c.status}`}>
-        <span className="bl-check-icon"><Icon name={CHECK_ICON[c.status]} /></span>
-        <span><b>{c.label}</b>{c.tip && c.status !== 'good' && <small>{c.tip}</small>}</span>
-        <span className="sr-only">{c.status === 'good' ? 'Done' : c.status === 'ok' ? 'Could be better' : 'Needs fixing'}</span>
-      </li>)}</ul>
-    </div>)}
+    <SeoChecks checks={seo.checks} />
   </div>;
 }
 

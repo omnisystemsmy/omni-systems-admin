@@ -102,6 +102,15 @@ Admin emails stay out of migrations, because migrations are committed.
 - **Errors**: a duplicate slug or code is shown on the matching field.
 - **View live**: shown for published items.
 
+### SEO for hub items and projects
+
+Resources, courses, apps, services and projects have `seo: '<kind>'` in `entities.jsx`, which adds (`ItemSeo.jsx`, rules in `seoRules.js`):
+
+- **SEO card** in the right rail: focus keyword, Google preview, SEO title and meta description with length bars, **Hide from search engines**, and a score out of 100 with a checklist (keyword placement, title and description length, About length and headings, FAQ, image, links). The score also shows in each list row. Shared look with the blog: `SeoUi.jsx`.
+- **About this page** (hub items only): the article editor (TipTap, loaded lazily via `ContentEditor.jsx`) for the page's main text, with headings, images (uploaded to `covers/items/…`), product cards, callouts and embeds. Projects use their page details instead.
+- **FAQ**: up to 12 questions and answers, shown on the page and sent to Google as FAQPage data.
+- **Hub rebuild**: saving, publishing, unpublishing or deleting a live hub item calls the Edge Function `site-deploy` (`deploy.js`), which starts a hub build on Vercel so its prerendered pages and sitemap catch up (about 2 minutes; at most one build a minute). It needs the secret `HUB_DEPLOY_HOOK`: in Vercel, the hub project → Settings → Git → Deploy Hooks → create one for `main`, then `npx supabase secrets set HUB_DEPLOY_HOOK=<url>`. Deploy the function with `npx supabase functions deploy site-deploy --yes`.
+
 ### Portfolio fields
 
 | Section | Fields |
@@ -254,6 +263,7 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261207000000_blog_analytics.sql` | `site_events.campaign` (`<utm_medium>:<utm_campaign>` of the visit; insert allowed like the other columns) and the `article_read` event. Adds `blog_stats(days, post_id)`: per article and blog-wide views, visitors, reads, product clicks, hub visits and leads, plus views per day, sources, products clicked and leads (security invoker: admins only). Pushed 2026-12-05. |
 | `20261208000000_newsletter.sql` | `newsletter_subscribers` (email, lang, status pending / subscribed / unsubscribed, source page, token, dates). No access for the public; the `newsletter` Edge Function writes it; admins read, unsubscribe and delete. Adds the `newsletter_signup` site event. Pushed 2026-12-05; function deployed. |
 | `20261209000000_newsletter_issues.sql` | `newsletter_issues` (subject, preview text, Markdown body, audience en / ms / all, linked article, status draft / sending / sent, counts) and `newsletter_deliveries` (one row per address per issue). Admins write drafts; only the `newsletter-send` function changes status and records deliveries. A sent issue cannot be edited. |
+| `20261210000000_item_seo.sql` | `seo_title`, `seo_description`, `focus_keyword`, `faqs` (jsonb array of `{q, a}`) and `noindex` on `products`, `courses`, `apps`, `services` and `projects`, plus `content` (the About section, Markdown) on the four hub tables. Adds `site_deploys` (rebuild times for `site-deploy`; admins read, only the function writes). |
 
 All migrations are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
