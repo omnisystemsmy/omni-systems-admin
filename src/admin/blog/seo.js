@@ -98,8 +98,8 @@ export function analyse(post, internalHosts = ['yusufaiman.me']) {
   add('Content', 'words', words >= 1000 ? 'good' : words >= 500 ? 'ok' : 'bad', `${words.toLocaleString('en-MY')} words`, words >= 1000 ? 'Long enough to cover the topic in depth.' : 'Articles that rank usually have 1,000+ words that answer the question fully.');
   add('Content', 'h2', h2.length >= 2 ? 'good' : h2.length ? 'ok' : 'bad', `${h2.length} section heading${h2.length === 1 ? '' : 's'} (H2)`, 'Break the article into clear sections; Google uses them for jump links.');
   add('Content', 'intro', intro.length >= 80 ? 'good' : 'ok', intro ? 'Opens with an introduction' : 'Start with a short introduction', 'Say who it is for and what they will learn in the first 2–3 sentences.');
-  const faq = heads.some(h => /faq|frequently asked|questions/i.test(h.text));
-  add('Content', 'faq', faq ? 'good' : 'ok', faq ? 'Has an FAQ section' : 'Add an FAQ section', 'An H2 “FAQ” with each question as an H3 becomes FAQ rich results.');
+  const faq = heads.some(h => /faq|frequently asked|questions|soalan/i.test(h.text));
+  add('Content', 'faq', faq ? 'good' : 'ok', faq ? 'Has an FAQ section' : 'Add an FAQ section', 'An H2 “FAQ” (or “Soalan Lazim”) with each question as an H3 becomes FAQ rich results.');
 
   // Media and links
   add('Media & links', 'cover', post.cover_url ? (post.cover_alt ? 'good' : 'ok') : 'bad', post.cover_url ? (post.cover_alt ? 'Cover image with alt text' : 'Add alt text to the cover') : 'Add a cover image', 'Shown in search, social shares and the blog list.');

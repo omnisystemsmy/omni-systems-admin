@@ -14,9 +14,19 @@ import { analyse, scoreLabel, slugify, readingMinutes, TITLE_RANGE, DESC_RANGE }
 import './blog.css';
 
 const MISSING = ['PGRST205', '42P01'];
-const CATEGORIES = ['Guides', 'Web Development', 'Mobile Apps', 'Business', 'Tutorials', 'Case Studies', 'Productivity'];
-const postUrl = slug => `${SITES.portfolio.url}/blog/${slug}`;
-const displayUrl = slug => `${SITES.portfolio.url.replace(/^https?:\/\/(www\.)?/, '')} › blog › ${slug || 'your-article'}`;
+
+// English articles live at /blog, Malay ones at /ms/blog. A Malay edition points at its English original with translation_of.
+export const LANGS = {
+  en: { label: 'English', short: 'EN', path: '/blog', other: 'ms', defaultCategory: 'Guides',
+    categories: ['Guides', 'Web Development', 'Mobile Apps', 'Business', 'Tutorials', 'Case Studies', 'Productivity'] },
+  ms: { label: 'Bahasa Melayu', short: 'BM', path: '/ms/blog', other: 'en', defaultCategory: 'Panduan',
+    categories: ['Panduan', 'Pembangunan Web', 'Aplikasi Mudah Alih', 'Perniagaan', 'Tutorial', 'Kajian Kes', 'Produktiviti'] },
+};
+const langOf = post => (post?.lang === 'ms' ? 'ms' : 'en');
+const postUrl = (slug, lang = 'en') => `${SITES.portfolio.url}${LANGS[lang].path}/${slug}`;
+const displayUrl = (slug, lang = 'en') => `${SITES.portfolio.url.replace(/^https?:\/\/(www\.)?/, '')}${LANGS[lang].path.replace(/\//g, ' › ')} › ${slug || 'your-article'}`;
+/** The same article in the other language, if there is one. */
+export const findTranslation = (post, posts) => (post ? posts.find(p => p.lang !== post.lang && (p.translation_of === post.id || (post.translation_of && post.translation_of === p.id))) : null);
 
 export function postState(post) {
   if (post.status !== 'published') return 'draft';
@@ -44,7 +54,8 @@ export default function Blog({ view, Link, navigate, setLeaveGuard }) {
   if (view) {
     const post = view === 'new' ? null : blog.posts.find(p => p.id === view);
     if (view !== 'new' && !post) return <div className="adm-empty"><h2>This article was not found.</h2><Link to="/blog" className="button button-secondary">Back to articles</Link></div>;
-    return <Editor key={view} post={post} posts={blog.posts} reload={blog.reload} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} />;
+    const newLang = new URLSearchParams(window.location.search).get('lang') === 'ms' ? 'ms' : 'en';
+    return <Editor key={view} post={post} newLang={newLang} posts={blog.posts} reload={blog.reload} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} />;
   }
   return <List blog={blog} Link={Link} />;
 }
@@ -57,16 +68,19 @@ const FILTERS = [['all', 'All'], ['published', 'Live'], ['scheduled', 'Scheduled
 
 function List({ blog, Link }) {
   const [filter, setFilter] = useState('all');
+  const [lang, setLang] = useState(() => new URLSearchParams(window.location.search).get('lang') || 'all');
   const [query, setQuery] = useState('');
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const inLang = useMemo(() => blog.posts.filter(p => lang === 'all' || langOf(p) === lang), [blog.posts, lang]);
   const rows = useMemo(() => {
     const q = query.toLowerCase().trim();
-    return blog.posts
-      .map(post => ({ post, state: postState(post), seo: analyse(post) }))
+    return inLang
+      .map(post => ({ post, state: postState(post), seo: analyse(post), other: findTranslation(post, blog.posts) }))
       .filter(row => (filter === 'all' || row.state === filter) && (!q || `${row.post.title} ${row.post.category} ${row.post.tags.join(' ')} ${row.post.focus_keyword || ''}`.toLowerCase().includes(q)));
-  }, [blog.posts, filter, query]);
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([key]) => [key, key === 'all' ? blog.posts.length : blog.posts.filter(p => postState(p) === key).length])), [blog.posts]);
+  }, [inLang, blog.posts, filter, query]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([key]) => [key, key === 'all' ? inLang.length : inLang.filter(p => postState(p) === key).length])), [inLang]);
+  const langCounts = useMemo(() => ({ all: blog.posts.length, en: blog.posts.filter(p => langOf(p) === 'en').length, ms: blog.posts.filter(p => langOf(p) === 'ms').length }), [blog.posts]);
 
   async function remove() {
     setBusy(true);
@@ -82,27 +96,31 @@ function List({ blog, Link }) {
     <div className="adm-head">
       <div><p className="eyebrow">Blog</p><h1>Articles</h1></div>
       <div className="adm-head-actions">
-        <a className="button button-secondary" href={`${SITES.portfolio.url}/blog`} target="_blank" rel="noreferrer"><Icon name="external" /> View blog</a>
-        <Link to="/blog/new" className="button button-primary"><Icon name="plus" /> New article</Link>
+        <a className="button button-secondary" href={`${SITES.portfolio.url}${LANGS[lang === 'ms' ? 'ms' : 'en'].path}`} target="_blank" rel="noreferrer"><Icon name="external" /> View blog</a>
+        <Link to={lang === 'ms' ? '/blog/new?lang=ms' : '/blog/new'} className="button button-primary"><Icon name="plus" /> New {lang === 'ms' ? 'Malay ' : ''}article</Link>
       </div>
     </div>
-    <div className="adm-toolbar">
+    <div className="adm-toolbar bl-toolbar">
+      <div className="adm-seg" role="radiogroup" aria-label="Language">
+        {[['all', 'All'], ['en', 'English'], ['ms', 'Malay']].map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={lang === key} className={lang === key ? 'active' : ''} onClick={() => setLang(key)}>{label} <small>{langCounts[key]}</small></button>)}
+      </div>
       <div className="adm-seg" role="radiogroup" aria-label="Show">
         {FILTERS.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label} <small>{counts[key]}</small></button>)}
       </div>
       <label className="adm-search"><Icon name="search" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search articles" aria-label="Search articles" /></label>
     </div>
     {rows.length ? <div className="adm-list bl-list">
-      {rows.map(({ post, state, seo }) => <div className="bl-row" key={post.id}>
+      {rows.map(({ post, state, seo, other }) => <div className="bl-row" key={post.id}>
         <Link to={`/blog/${post.id}`} className="adm-thumb bl-thumb" tabIndex={-1} aria-hidden="true">{post.cover_url ? <img src={post.cover_url} alt="" loading="lazy" /> : <Icon name="file" />}</Link>
         <div className="adm-row-title">
-          <Link to={`/blog/${post.id}`}>{post.title || 'Untitled'}{post.featured && <span className="bl-featured" title="Featured"><Icon name="star" /></span>}</Link>
-          <small>{post.category} · {post.word_count.toLocaleString('en-MY')} words · {state === 'draft' ? `edited ${fmtDate(post.updated_at)}` : state === 'scheduled' ? `goes live ${fmtWhen(post.published_at)}` : fmtDate(post.published_at)}</small>
+          <Link to={`/blog/${post.id}`}><span className={`bl-lang is-${langOf(post)}`} title={LANGS[langOf(post)].label}>{LANGS[langOf(post)].short}</span>{post.title || 'Untitled'}{post.featured && <span className="bl-featured" title="Featured"><Icon name="star" /></span>}</Link>
+          <small>{post.category} · {post.word_count.toLocaleString('en-MY')} words · {state === 'draft' ? `edited ${fmtDate(post.updated_at)}` : state === 'scheduled' ? `goes live ${fmtWhen(post.published_at)}` : fmtDate(post.published_at)}
+            {other ? <> · {LANGS[langOf(other)].short} edition {postState(other) === 'published' ? 'live' : postState(other)}</> : langOf(post) === 'en' ? <> · no Malay edition</> : null}</small>
         </div>
         <ScoreBadge score={seo.score} />
         <span className={`adm-pill bl-state is-${state}`}>{STATE_LABEL[state]}</span>
         <div className="adm-row-actions">
-          {state === 'published' && <a className="adm-icon-btn" href={postUrl(post.slug)} target="_blank" rel="noreferrer" title="Open on the site"><Icon name="external" /><span className="sr-only">Open on the site</span></a>}
+          {state === 'published' && <a className="adm-icon-btn" href={postUrl(post.slug, langOf(post))} target="_blank" rel="noreferrer" title="Open on the site"><Icon name="external" /><span className="sr-only">Open on the site</span></a>}
           <button type="button" className="adm-icon-btn" title="Delete" onClick={() => setConfirm(post)}><Icon name="trash" /><span className="sr-only">Delete</span></button>
         </div>
       </div>)}
@@ -136,17 +154,20 @@ function ScoreRing({ score, size = 64, stroke = 6 }) {
 /* ====================================================================== */
 
 const EMPTY = {
-  title: '', slug: '', excerpt: '', content: '', cover_url: '', cover_alt: '', category: 'Guides', tags: [],
+  lang: 'en', translation_of: null, title: '', slug: '', excerpt: '', content: '', cover_url: '', cover_alt: '', category: 'Guides', tags: [],
   seo_title: '', seo_description: '', focus_keyword: '', products: [], featured: false, noindex: false, status: 'draft', published_at: null,
 };
 
-function fromRow(row) {
-  if (!row) return { ...EMPTY };
+function fromRow(row, lang = 'en') {
+  if (!row) return { ...EMPTY, lang, category: LANGS[lang].defaultCategory };
   return Object.fromEntries(Object.keys(EMPTY).map(key => [key, row[key] ?? EMPTY[key]]));
 }
 
-function Editor({ post, posts, reload, Link, navigate, setLeaveGuard }) {
-  const [form, setForm] = useState(() => fromRow(post));
+// Fields copied into a new edition in the other language. The text is copied too, as the starting point to translate.
+const COPY_TO_TRANSLATION = ['slug', 'title', 'excerpt', 'content', 'cover_url', 'cover_alt', 'tags', 'seo_title', 'seo_description', 'focus_keyword', 'products', 'reading_minutes', 'word_count'];
+
+function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveGuard }) {
+  const [form, setForm] = useState(() => fromRow(post, newLang));
   const [slugTouched, setSlugTouched] = useState(Boolean(post?.slug));
   const [tab, setTab] = useState('seo');
   const [saving, setSaving] = useState('');
@@ -186,7 +207,7 @@ function Editor({ post, posts, reload, Link, navigate, setLeaveGuard }) {
     if (!form.title.trim()) next.title = 'Give the article a title.';
     if (!form.slug) next.slug = 'Add a URL slug.';
     else if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(form.slug)) next.slug = 'Use lowercase letters, numbers and single dashes.';
-    else if (posts.some(p => p.slug === form.slug && p.id !== post?.id)) next.slug = 'Another article already uses this URL.';
+    else if (posts.some(p => p.slug === form.slug && langOf(p) === form.lang && p.id !== post?.id)) next.slug = `Another ${LANGS[form.lang].label} article already uses this URL.`;
     setErrors(next);
     if (next.slug) setTab('settings');
     if (next.title) titleRef.current?.focus();
@@ -208,7 +229,7 @@ function Editor({ post, posts, reload, Link, navigate, setLeaveGuard }) {
     }
     const row = {
       ...form,
-      lang: 'en',
+      lang: form.lang,
       title: form.title.trim(),
       excerpt: form.excerpt.trim(),
       seo_title: form.seo_title.trim() || null,
@@ -216,7 +237,7 @@ function Editor({ post, posts, reload, Link, navigate, setLeaveGuard }) {
       focus_keyword: form.focus_keyword.trim() || null,
       cover_url: form.cover_url || null,
       cover_alt: form.cover_alt.trim() || null,
-      category: form.category.trim() || 'Guides',
+      category: form.category.trim() || LANGS[form.lang].defaultCategory,
       word_count: seo.words,
       reading_minutes: minutes,
       status,
@@ -250,16 +271,70 @@ function Editor({ post, posts, reload, Link, navigate, setLeaveGuard }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [state]);
 
-  const categories = useMemo(() => [...new Set([...CATEGORIES, ...posts.map(p => p.category)])].sort(), [posts]);
+  const categories = useMemo(() => [...new Set([...LANGS[form.lang].categories, ...posts.filter(p => langOf(p) === form.lang).map(p => p.category)])].sort(), [posts, form.lang]);
   const tagSuggestions = useMemo(() => [...new Set(posts.flatMap(p => p.tags))].sort().map(t => [t, t]), [posts]);
+
+  // Editions in other languages
+  const other = findTranslation(post, posts);
+  const [translating, setTranslating] = useState(false);
+  async function createTranslation() {
+    if (dirty) { toast('Save your changes first.', 'error'); return; }
+    const lang = LANGS[form.lang].other;
+    setTranslating(true);
+    const copy = Object.fromEntries(COPY_TO_TRANSLATION.map(key => [key, post[key]]));
+    const taken = posts.some(p => langOf(p) === lang && p.slug === copy.slug);
+    const { data, error } = await supabase.from('blog_posts').insert({
+      ...copy,
+      slug: taken ? `${copy.slug}-${lang}`.slice(0, 120) : copy.slug,
+      lang,
+      // Always point at the original, so a pair is one link whichever edition came first.
+      translation_of: post.id,
+      category: LANGS[lang].defaultCategory,
+      status: 'draft',
+      published_at: null,
+      featured: false,
+      noindex: post.noindex,
+    }).select().single();
+    setTranslating(false);
+    if (error) { toast(friendlyError(error), 'error'); return; }
+    toast(`${LANGS[lang].label} draft created with the ${LANGS[form.lang].label} text. Translate it, then publish.`);
+    await reload();
+    navigate(`/blog/${data.id}`);
+  }
+  async function linkTranslation(otherId) {
+    if (!post || !otherId) return;
+    const target = posts.find(p => p.id === otherId);
+    // The edition that is not English points at the English one.
+    const [from, to] = langOf(post) === 'en' ? [target, post] : [post, target];
+    const { error } = await supabase.from('blog_posts').update({ translation_of: to.id }).eq('id', from.id);
+    if (error) { toast(friendlyError(error), 'error'); return; }
+    if (from.id === post.id) setForm(f => ({ ...f, translation_of: to.id }));
+    toast('Editions linked. Each page now links to the other.');
+    reload();
+  }
+  async function unlinkTranslation() {
+    if (!other) return;
+    const from = post.translation_of === other.id ? post : other;
+    const { error } = await supabase.from('blog_posts').update({ translation_of: null }).eq('id', from.id);
+    if (error) { toast(friendlyError(error), 'error'); return; }
+    if (from.id === post.id) setForm(f => ({ ...f, translation_of: null }));
+    toast('Editions unlinked.');
+    reload();
+  }
+  const linkable = useMemo(() => (post ? posts.filter(p => langOf(p) !== form.lang && !findTranslation(p, posts)) : []), [posts, post, form.lang]);
 
   return <div className="bl-editor-page">
     <div className="bl-topbar">
       <Link to="/blog" className="bl-back"><Icon name="arrow" /> Articles</Link>
       <span className={`adm-pill bl-state is-${state}`}>{STATE_LABEL[state]}</span>
+      <span className="bl-edition" role="group" aria-label="Edition">
+        <b aria-current="true" title={LANGS[form.lang].label}>{LANGS[form.lang].short}</b>
+        {other ? <Link to={`/blog/${other.id}`} title={`Open the ${LANGS[langOf(other)].label} edition`}>{LANGS[langOf(other)].short}</Link>
+          : post && <button type="button" onClick={() => setTab('settings')} title={`No ${LANGS[LANGS[form.lang].other].label} edition yet`}>+ {LANGS[LANGS[form.lang].other].short}</button>}
+      </span>
       {state === 'scheduled' && <span className="bl-muted">goes live {fmtWhen(post.published_at)}</span>}
       <span className="bl-saved">{dirty ? 'Unsaved changes' : post ? `Saved ${fmtWhen(post.updated_at)}` : 'New article'}</span>
-      {post && state === 'published' && <a className="button button-secondary bl-small" href={postUrl(post.slug)} target="_blank" rel="noreferrer"><Icon name="external" /> View live</a>}
+      {post && state === 'published' && <a className="button button-secondary bl-small" href={postUrl(post.slug, form.lang)} target="_blank" rel="noreferrer"><Icon name="external" /> View live</a>}
     </div>
 
     <div className="bl-grid">
@@ -287,7 +362,8 @@ function Editor({ post, posts, reload, Link, navigate, setLeaveGuard }) {
           ))}
         </div>
         {tab === 'seo' && <SeoPanel form={form} set={set} seo={seo} />}
-        {tab === 'settings' && <SettingsPanel form={form} set={set} setSlug={v => { setSlugTouched(true); set('slug', v); }} errors={errors} tagSuggestions={tagSuggestions} post={post} />}
+        {tab === 'settings' && <SettingsPanel form={form} set={set} setSlug={v => { setSlugTouched(true); set('slug', v); }} errors={errors} tagSuggestions={tagSuggestions} post={post}
+          translation={{ other, linkable, busy: translating, create: createTranslation, link: linkTranslation, unlink: unlinkTranslation, Link }} />}
         {tab === 'sell' && <SellPanel form={form} set={set} onInsert={item => editorRef.current?.insertProduct({ type: item.type, slug: item.slug })} />}
         {tab === 'outline' && <OutlinePanel seo={seo} minutes={minutes} onJump={i => editorRef.current?.scrollToHeading(i)} />}
       </aside>
@@ -386,7 +462,7 @@ function SeoPanel({ form, set, seo }) {
     </label>
 
     <div className="bl-serp" aria-label="Google preview">
-      <span className="bl-serp-site"><i>Y</i><span><b>Yusuf Aiman</b><small>{displayUrl(form.slug)}</small></span></span>
+      <span className="bl-serp-site"><i>Y</i><span><b>Yusuf Aiman</b><small>{displayUrl(form.slug, form.lang)}</small></span></span>
       <span className="bl-serp-title">{title.length > 62 ? `${title.slice(0, 60)}…` : title}</span>
       <span className="bl-serp-desc">{desc.length > 160 ? `${desc.slice(0, 157)}…` : desc}</span>
     </div>
@@ -411,17 +487,39 @@ function SeoPanel({ form, set, seo }) {
 
 /* ---------- Settings ---------- */
 
-function SettingsPanel({ form, set, setSlug, errors, tagSuggestions, post }) {
+function SettingsPanel({ form, set, setSlug, errors, tagSuggestions, post, translation }) {
+  const { other, linkable, busy, create, link, unlink, Link } = translation;
+  const otherLang = LANGS[form.lang].other;
   return <div className="bl-panel">
+    <div className="adm-field"><span>Language</span>
+      {post ? <div className="bl-langbox">
+        <b>{LANGS[form.lang].label}</b>
+        {other ? <>
+          <p>{LANGS[langOf(other)].label} edition: <Link to={`/blog/${other.id}`}>{other.title || 'Untitled'}</Link> <span className={`adm-pill bl-state is-${postState(other)}`}>{STATE_LABEL[postState(other)]}</span></p>
+          <small>Both pages link to each other, and Google shows each reader the right language.</small>
+          <button type="button" className="bl-linklike" onClick={unlink}>Unlink editions</button>
+        </> : <>
+          <p>No {LANGS[otherLang].label} edition yet.</p>
+          <button type="button" className="button button-secondary bl-small" disabled={busy} onClick={create}><Icon name="plus" /> {busy ? 'Creating…' : `Create ${LANGS[otherLang].label} edition`}</button>
+          <small>Makes a draft at {LANGS[otherLang].path}/… with this text, cover and products, ready to translate.</small>
+          {linkable.length > 0 && <select className="bl-link-select" value="" onChange={e => link(e.target.value)} aria-label={`Link an existing ${LANGS[otherLang].label} article`}>
+            <option value="">…or link an existing {LANGS[otherLang].label} article</option>
+            {linkable.map(p => <option key={p.id} value={p.id}>{p.title || 'Untitled'}</option>)}
+          </select>}
+        </>}
+      </div> : <div className="adm-seg adm-seg-full" role="radiogroup" aria-label="Language">
+        {Object.entries(LANGS).map(([key, l]) => <button key={key} type="button" role="radio" aria-checked={form.lang === key} className={form.lang === key ? 'active' : ''}
+          onClick={() => { set('lang', key); if (form.category === LANGS[form.lang].defaultCategory) set('category', l.defaultCategory); }}>{l.label}</button>)}
+      </div>}
+    </div>
     <label className="adm-field"><span>URL</span>
-      <div className={`bl-slug${errors.slug ? ' has-error' : ''}`}><span>/blog/</span><input value={form.slug} onChange={e => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-'))} onBlur={e => setSlug(slugify(e.target.value))} placeholder="your-article" /></div>
+      <div className={`bl-slug${errors.slug ? ' has-error' : ''}`}><span>{LANGS[form.lang].path}/</span><input value={form.slug} onChange={e => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/--+/g, '-'))} onBlur={e => setSlug(slugify(e.target.value))} placeholder="your-article" /></div>
       {errors.slug ? <em className="adm-field-error">{errors.slug}</em> : <small>Short and with the keyword. Changing it after publishing breaks old links.</small>}
     </label>
     <TagInput label="Tags" value={form.tags} onChange={v => set('tags', v)} suggestions={tagSuggestions} placeholder="Add a tag" normalize={t => t.toLowerCase()} />
     <Switch label="Featured" hint="Shown large at the top of the blog." checked={form.featured} onChange={v => set('featured', v)} />
     <Switch label="Hide from search engines" hint="noindex: the article is public but Google will not list it." checked={form.noindex} onChange={v => set('noindex', v)} />
     <div className="bl-facts">
-      <div><span>Language</span><b>English</b></div>
       {post && <div><span>Created</span><b>{fmtDate(post.created_at)}</b></div>}
       {post?.published_at && <div><span>{new Date(post.published_at) > new Date() ? 'Goes live' : 'Published'}</span><b>{fmtWhen(post.published_at)}</b></div>}
     </div>

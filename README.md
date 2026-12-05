@@ -136,6 +136,11 @@ The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipT
   - Save draft, Schedule or Publish. Scheduling sets a future `published_at`, and the article goes live by itself.
   - Live articles get Update and Unpublish.
   - Ctrl/⌘ S saves. The browser warns before you leave with unsaved changes.
+- **Languages** (English and Bahasa Melayu):
+  - Each article has a `lang` (`en` or `ms`). Malay articles show at `/ms/blog/<slug>` and use Malay categories (Panduan, Pembangunan Web, Tutorial …). A slug only has to be unique within its language.
+  - The list has an All / English / Malay filter (`/blog?lang=ms`), an EN/BM badge on each row and a note when an English article has no Malay edition.
+  - "New Malay article" (Create menu, or `/blog/new?lang=ms`) starts a Malay article. A new article can also switch language in Settings.
+  - **Editions**: in Settings → Language, "Create Malay edition" copies the article into a linked Malay draft to translate. You can instead link an existing article in the other language, or unlink. A linked pair is stored as `translation_of` (the Malay article points at the English one), and the portfolio uses it for hreflang and the "Read in English / Baca dalam Bahasa Melayu" link.
 
 ## Code
 

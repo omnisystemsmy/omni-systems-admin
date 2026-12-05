@@ -278,3 +278,22 @@
 .bl-callout { align-items:start; }
 .bl-callout-side { padding-top:4px; }
 .bl-callout-body > :first-child { margin-top:0; }
+
+/* ---------- Languages ---------- */
+.bl-toolbar { flex-wrap:wrap; }
+.bl-lang { display:inline-grid; place-items:center; min-width:24px; height:18px; margin-right:8px; padding:0 4px; border:1px solid var(--line-strong); border-radius:4px; color:var(--fg-2); font-family:var(--font-mono); font-size:9.5px; font-weight:600; letter-spacing:.04em; vertical-align:2px; }
+.bl-lang.is-ms { border-color:var(--fg); color:var(--fg); }
+.bl-edition { display:inline-flex; align-items:center; padding:2px; border:1px solid var(--line); border-radius:var(--r-pill); font-family:var(--font-mono); font-size:10.5px; }
+.bl-edition > * { display:inline-grid; place-items:center; min-width:30px; height:22px; padding:0 8px; border:0; border-radius:var(--r-pill); background:none; color:var(--fg-3); font:inherit; cursor:pointer; }
+.bl-edition b { background:var(--fg); color:var(--bg); font-weight:600; cursor:default; }
+.bl-edition a:hover, .bl-edition button:hover { color:var(--fg); }
+.bl-langbox { display:grid; gap:8px; padding:12px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--bg-subtle); }
+.bl-langbox > b { font-size:14px; }
+.bl-langbox p { margin:0; color:var(--fg-2); font-size:13px; line-height:1.5; }
+.bl-langbox p a { color:var(--fg); font-weight:600; text-decoration:underline; text-underline-offset:3px; }
+.bl-langbox p .adm-pill { margin-left:4px; vertical-align:1px; }
+.bl-langbox small { color:var(--fg-3); font-size:12px; line-height:1.5; }
+.bl-langbox .button { justify-self:start; }
+.bl-linklike { justify-self:start; padding:0; border:0; background:none; color:var(--fg-3); font:inherit; font-size:12px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.bl-linklike:hover { color:var(--fg); }
+.bl-link-select { height:34px; padding:0 10px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface); color:var(--fg-2); font:inherit; font-size:13px; }
