@@ -1,8 +1,8 @@
-// Newsletter subscribers from the portfolio blog (newsletter_subscribers). Readers sign up on yusufaiman.me and confirm
+// Newsletter subscribers from the blog (newsletter_subscribers). Readers sign up on omnisystems.my and confirm
 // by email (double opt-in, Edge Function `newsletter`); only `subscribed` addresses may be emailed. Export them as CSV.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { SITES } from '../../lib/sites';
+import { BLOG_URL } from '../../lib/sites';
 import { Icon } from '../../ui/shared';
 import { ConfirmDialog, toast, friendlyError, fmtDate } from '../controls';
 import './blog.css';
@@ -12,9 +12,9 @@ const STATUS = [['subscribed', 'Subscribed'], ['pending', 'Pending'], ['unsubscr
 const STATUS_LABEL = { subscribed: 'Subscribed', pending: 'Pending', unsubscribed: 'Unsubscribed' };
 const LANG_LABEL = { en: 'EN', ms: 'BM' };
 const nf = new Intl.NumberFormat('en-MY');
-// Sign-ups on the portfolio store the page path; on the hub (download box) "hub:<path>".
-const sourceUrl = source => (source.startsWith('hub:') ? `${SITES.hub.url}${source.slice(4)}` : `${SITES.portfolio.url}${source}`);
-const sourceLabel = source => (source.startsWith('hub:') ? `hub ${source.slice(4)}` : source);
+// A sign-up stores the path of the page it came from (older ones from the previous site start with "hub:").
+const sourceUrl = source => (source.startsWith('/') ? `${BLOG_URL}${source}` : '');
+const sourceLabel = source => source;
 
 function useSubscribers() {
   const [data, setData] = useState({ loading: true, rows: [], missing: false, error: '' });
@@ -90,7 +90,7 @@ export default function Subscribers({ Link }) {
     <div className="adm-head">
       <div><p className="eyebrow">Blog</p><h1>Subscribers</h1></div>
       <div className="adm-head-actions">
-        <a className="button button-secondary" href={`${SITES.portfolio.url}/blog`} target="_blank" rel="noreferrer"><Icon name="external" /> See the form</a>
+        <a className="button button-secondary" href={`${BLOG_URL}/blog`} target="_blank" rel="noreferrer"><Icon name="external" /> See the form</a>
         <Link to="/blog/newsletter" className="button button-secondary"><Icon name="mail" /> Write a newsletter</Link>
         <button type="button" className="button button-primary" onClick={exportCsv}><Icon name="download" /> Export CSV</button>
       </div>
@@ -133,7 +133,7 @@ export default function Subscribers({ Link }) {
       <Link to="/blog" className="button button-secondary">Back to articles</Link>
     </div>}
 
-    <p className="dash-note"><Icon name="mail" /><span>Only addresses marked Subscribed get newsletters: they confirmed by email. Readers sign up on the blog and in the hub's download box. Delete removes the address completely (use it when someone asks to be forgotten).</span></p>
+    <p className="dash-note"><Icon name="mail" /><span>Only addresses marked Subscribed get newsletters: they confirmed by email. Readers sign up on the blog at omnisystems.my. Delete removes the address completely (use it when someone asks to be forgotten).</span></p>
 
     {confirm && <ConfirmDialog
       title={confirm.kind === 'delete' ? 'Delete this address?' : 'Unsubscribe this address?'}

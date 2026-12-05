@@ -1,6 +1,5 @@
-// On-page SEO for hub items (resources, courses, apps, services) and portfolio projects, scored 0–100 like articles
-// (blog/seo.js). The defaults mirror what the sites do when a field is empty: the hub (src/data/seo.js,
-// scripts/prerender.mjs) and the portfolio (app/projects/[slug]/page.tsx).
+// On-page SEO for the website's items (services, categories, products, portfolio, About page, team), scored 0–100 like
+// articles (blog/seo.js). The defaults mirror what omnisystems.my does when a field is empty (each route's generateMetadata).
 import { plainText, countWords, outline, slugify } from './blog/seo';
 
 export const ITEM_TITLE_RANGE = [30, 65];
@@ -9,11 +8,6 @@ export const FAQ_MAX = 12;
 
 const norm = text => String(text || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 
-// A short description is topped up with one line about what the item is (same as the hub's src/data/seo.js).
-const topUp = (text, extra) => {
-  const clean = String(text || '').trim();
-  return clean.length < 110 ? `${clean.replace(/\.?$/, '.')} ${extra}`.trim() : clean;
-};
 const clip = (text, max = 160) => {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (clean.length <= max) return clean;
@@ -21,81 +15,50 @@ const clip = (text, max = 160) => {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 80 ? cut.lastIndexOf(' ') : cut.length).replace(/[,.;:\s]+$/, '')}…`;
 };
 
-const HUB = { site: 'Yusuf Aiman Hub', host: 'hub.yusufaiman.me', suffix: ' | Yusuf Aiman Hub', internal: ['yusufaiman.me'] };
-const PORTFOLIO = { site: 'Yusuf Aiman', host: 'yusufaiman.me', suffix: '', internal: ['yusufaiman.me'] };
+// omnisystems.my (the Omni Systems website). Every page there has a generated share image, so `image` is always set.
+const OMNI = { site: 'Omni Systems', host: 'omnisystems.my', suffix: ' | Omni Systems', internal: ['omnisystems.my'], content: true, wordsGoal: 200, image: () => true };
+const rmText = n => `RM${Number(n || 0).toLocaleString('en-MY')}`;
 
 /** What each kind of item shows in Google when its SEO fields are empty, and where its page is. */
 export const SEO_KINDS = {
-  resources: {
-    ...HUB, content: true, image: f => f.cover_url, path: f => `/resources/${f.slug}`,
-    title: f => f.title,
-    description: f => topUp(f.description, `${f.type || 'Resource'} by Yusuf Aiman on ${f.category || 'technology'}, made easy to understand.`),
-    keywordHint: 'e.g. cybersecurity cheat sheet',
+  // The Omni Systems website (Website group). Defaults mirror the site's generateMetadata in each app/ route.
+  'web-categories': {
+    ...OMNI, path: f => `/services/${f.slug}`, intro: f => f.summary,
+    title: f => `${f.name} Services in Malaysia`,
+    description: f => `${f.summary || ''} Scoped and priced in writing. Omni Systems, Puchong, Selangor.`.trim(),
+    keywordHint: 'e.g. web development malaysia',
   },
-  courses: {
-    ...HUB, content: true, image: f => f.cover_url, path: f => `/courses/${f.slug}`,
-    title: f => f.title,
-    description: f => topUp(f.description, `A ${String(f.level || 'practical').toLowerCase()} technology course by Yusuf Aiman.`),
-    keywordHint: 'e.g. python course for beginners',
+  'web-services': {
+    ...OMNI, path: f => `/services/${f.division || 'web'}/${f.slug}`, intro: f => f.scope,
+    title: f => (String(f.name || '').length <= 34 ? `${f.name} in Malaysia` : f.name),
+    description: f => `${f.name} from ${rmText(f.price_from)}, quoted in writing. ${f.scope || ''}`.trim(),
+    keywordHint: 'e.g. company website malaysia',
   },
-  apps: {
-    ...HUB, content: true, image: f => f.logo_url, path: f => `/apps/${f.slug}`,
-    title: f => f.name,
-    description: f => topUp(f.description, `${f.category ? `A ${f.category.toLowerCase()} app` : 'An app'} by Yusuf Aiman and Omni Systems Technology.`),
-    keywordHint: 'e.g. invoice generator app',
+  'web-products': {
+    ...OMNI, path: f => `/products/${f.slug}`, intro: f => f.positioning,
+    title: f => `${f.name}: ${f.kind}`,
+    description: f => `${f.positioning || ''} Part of the Omni Systems product ecosystem.`.trim(),
+    keywordHint: 'e.g. inventory system malaysia',
   },
-  services: {
-    ...HUB, content: true, image: f => f.cover_url, path: (f, ctx) => `/services/${ctx?.divisions?.find(d => d.id === f.division)?.slug || f.division || 'web'}/${f.slug}`,
-    title: f => `${f.name} in Malaysia`,
-    description: f => (f.short_description && f.overview ? `${f.short_description} ${f.overview}` : f.short_description || f.overview || ''),
-    keywordHint: 'e.g. website development malaysia',
+  'web-projects': {
+    ...OMNI, path: f => `/portfolio/${f.slug}`, intro: f => f.summary,
+    title: f => (f.client ? `${f.name} for ${f.client}` : f.name),
+    description: f => String(f.summary || '').slice(0, 160),
+    keywordHint: 'e.g. booking system for clinics',
   },
-  projects: {
-    ...PORTFOLIO, content: false, image: f => f.cover_url, path: f => `/projects/${f.slug}`,
-    title: f => `${f.name} — Project by Yusuf Aiman`,
-    description: f => f.description || f.summary || '',
-    keywordHint: 'e.g. clinic booking system',
+  // Only the hero row of web_about carries the About page's SEO (AdminApp shows the cards for it alone).
+  'web-about': {
+    ...OMNI, path: () => '/about', intro: f => f.body,
+    title: () => 'About Omni Systems Technology',
+    description: () => 'A Selangor software studio built on structure, not short-term solutions. We design systems that help businesses operate with clarity, continuity and stability.',
+    keywordHint: 'e.g. software company selangor',
   },
-  // app/experience/[slug] and app/achievements/[slug] in the portfolio (components/work/WorkEntry.tsx).
-  experiences: {
-    ...PORTFOLIO, content: true, wordsGoal: 200, image: f => f.logo_url, path: f => `/experience/${f.slug}`,
-    title: f => `${f.title}${f.organisation ? ` at ${f.organisation}` : ''} | Yusuf Aiman`,
-    description: f => portfolioTopUp(f.description, `Yusuf Aiman's role as ${f.title}${f.organisation ? ` at ${f.organisation}` : ''}${f.period ? `, ${f.period}` : ''}.`),
-    keywordHint: 'e.g. software developer cyberjaya',
+  'web-team': {
+    ...OMNI, path: f => `/team/${f.slug}`, intro: f => f.bio,
+    title: f => `${f.name}, ${f.role}`,
+    description: f => `${f.name}, ${f.role} at Omni Systems Technology. ${f.bio || ''}`.trim(),
+    keywordHint: 'e.g. backend developer malaysia',
   },
-  achievements: {
-    ...PORTFOLIO, content: true, wordsGoal: 200, image: f => f.cover_url, path: f => `/achievements/${f.slug}`,
-    title: f => `${f.title}${f.year ? ` (${f.year})` : ''} | Yusuf Aiman`,
-    description: f => portfolioTopUp(f.description, `${f.category || 'An'} achievement by Yusuf Aiman${f.organisation ? `, ${f.organisation}` : ''}${f.year ? `, ${f.year}` : ''}.`),
-    keywordHint: 'e.g. dean\'s list mmu',
-  },
-  // The portfolio's main pages (admin Page SEO screen, table page_seo). The text written here is extra: the page
-  // already has its own, so a shorter text is enough. Every page has the site's share image.
-  pages: {
-    ...PORTFOLIO, content: true, wordsGoal: 150, image: () => true, path: f => f.path,
-    title: f => PAGE_DEFAULTS[f.path]?.title || '',
-    description: f => PAGE_DEFAULTS[f.path]?.description || '',
-    keywordHint: 'e.g. full-stack developer malaysia',
-  },
-};
-
-// Same as the portfolio's entryDescription (components/work/WorkEntry.tsx): add the line only if it still fits.
-function portfolioTopUp(text, extra) {
-  const clean = String(text || '').trim();
-  const longer = `${clean.replace(/\.?$/, '.')} ${extra}`.trim();
-  return clean.length < 120 && longer.length <= 160 ? longer : clean;
-}
-
-/** The portfolio's main pages and the title and description in its code (used when the admin leaves them empty). */
-export const PAGE_DEFAULTS = {
-  '/': { key: 'home', label: 'Home', title: 'Yusuf Aiman | Full-Stack Developer & Software Engineer', description: 'Yusuf Aiman is a full-stack developer and software engineer in Cyberjaya, Malaysia. Explore his web apps, mobile projects, business systems and experience.' },
-  '/about': { key: 'about', label: 'About', title: 'About Yusuf Aiman | Developer, Founder & Entrepreneur', description: "Learn about Yusuf Aiman's journey through technology, entrepreneurship, education, leadership, and software development." },
-  '/projects': { key: 'projects', label: 'Projects', title: 'Software Development Projects | Yusuf Aiman', description: 'Explore software projects by Yusuf Aiman, including full-stack web applications, mobile apps, business systems, and digital platforms.' },
-  '/experience': { key: 'experience', label: 'Experience', title: 'Experience | Yusuf Aiman — Software Developer', description: "Explore Yusuf Aiman's professional experience in software development, digital marketing, entrepreneurship, and organisational leadership." },
-  '/skills': { key: 'skills', label: 'Skills', title: 'Technical Skills & Technologies | Yusuf Aiman', description: "Discover Yusuf Aiman's technical skills in Next.js, React, TypeScript, Flutter, Supabase, Laravel, and modern software development." },
-  '/achievements': { key: 'achievements', label: 'Achievements', title: 'Achievements & Leadership | Yusuf Aiman', description: "Explore Yusuf Aiman's academic achievements, entrepreneurial milestones, leadership experience, and community involvement." },
-  '/resume': { key: 'resume', label: 'Resume', title: 'Resume | Yusuf Aiman — Full-Stack Developer', description: "View Yusuf Aiman's professional resume: experience, projects, education, skills and achievements." },
-  '/contact': { key: 'contact', label: 'Contact', title: 'Contact Yusuf Aiman | Developer in Malaysia', description: 'Contact Yusuf Aiman for software development opportunities, technical collaborations, professional discussions, and digital projects.' },
 };
 
 export const fullTitle = (kind, form) => {
@@ -128,7 +91,7 @@ export function analyseItem(kindKey, form, ctx) {
   const keyword = norm(form.focus_keyword).trim();
   const words = countWords(md);
   const heads = outline(md);
-  const intro = `${form.description || form.short_description || ''} ${firstParagraph(md)}`;
+  const intro = `${kind.intro ? kind.intro(form) || '' : form.description || form.short_description || ''} ${firstParagraph(md)}`;
   const faqs = cleanFaqs(form.faqs);
   const images = [...md.matchAll(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g)];
   const links = [...md.matchAll(/(?<!!)\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)].map(m => m[1]);
@@ -143,7 +106,7 @@ export function analyseItem(kindKey, form, ctx) {
     add('Keyword', 'kw-title', inTitle ? 'good' : 'bad', inTitle ? 'Keyword is in the SEO title' : 'Put the keyword in the SEO title', 'Near the start works best.');
     const kwSlug = slugify(keyword);
     const inSlug = (form.slug || '').includes(kwSlug) || kwSlug.split('-').filter(w => w.length > 2).every(w => (form.slug || '').includes(w));
-    if (kindKey !== 'pages') add('Keyword', 'kw-slug', inSlug ? 'good' : 'ok', inSlug ? 'Keyword is in the URL' : 'Put the keyword in the URL (slug)', 'Change the slug before you share the link: an old link stops working.');
+    if (kindKey !== 'web-about') add('Keyword', 'kw-slug', inSlug ? 'good' : 'ok', inSlug ? 'Keyword is in the URL' : 'Put the keyword in the URL (slug)', 'Change the slug before you share the link: an old link stops working.');
     const inDesc = norm(desc).includes(keyword);
     add('Keyword', 'kw-desc', inDesc ? 'good' : 'ok', inDesc ? 'Keyword is in the meta description' : 'Use the keyword in the meta description');
     const inIntro = norm(intro).includes(keyword);
@@ -166,7 +129,7 @@ export function analyseItem(kindKey, form, ctx) {
   // Content
   if (kind.content) {
     const goal = kind.wordsGoal || 300;
-    add('Content', 'words', words >= goal ? 'good' : words >= goal * 0.4 ? 'ok' : 'bad', `${kindKey === 'pages' ? 'Page text' : 'About section'}: ${words.toLocaleString('en-MY')} words`,
+    add('Content', 'words', words >= goal ? 'good' : words >= goal * 0.4 ? 'ok' : 'bad', `About section: ${words.toLocaleString('en-MY')} words`,
       `Pages that rank explain who it is for, what is inside and why it helps. Aim for ${goal}+ words.`);
     add('Content', 'h2', heads.some(h => h.level === 2) ? 'good' : words ? 'ok' : 'bad', heads.some(h => h.level === 2) ? 'Has section headings' : 'Add section headings (H2)', 'e.g. “What you will learn”, “Who it is for”.');
   }

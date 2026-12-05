@@ -1,9 +1,9 @@
-// Blog: articles for yusufaiman.me/blog. /blog lists them, /blog/new and /blog/<id> open the editor.
-// Writing happens in RichEditor (Markdown underneath); the side panel scores SEO, holds settings and
-// the products the article sells. Stats.jsx shows how articles perform (views to hub leads, from blog_stats).
+// Blog: articles for omnisystems.my/blog (English) and /ms/blog (Malay). /blog lists them, /blog/new and /blog/<id>
+// open the editor. Writing happens in RichEditor (Markdown underneath); the side panel scores SEO, holds settings and
+// the products and services the article points to. Stats.jsx shows how articles perform (views to enquiries, blog_stats).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { SITES } from '../../lib/sites';
+import { BLOG_URL } from '../../lib/sites';
 import { Icon } from '../../ui/shared';
 import { ConfirmDialog, Switch, TagInput, toast, friendlyError, uploadFile, fmtDate } from '../controls';
 import WhenPicker, { toLocalInput } from '../social/WhenPicker';
@@ -25,8 +25,8 @@ export const LANGS = {
     categories: ['Panduan', 'Pembangunan Web', 'Aplikasi Mudah Alih', 'Perniagaan', 'Tutorial', 'Kajian Kes', 'Produktiviti'] },
 };
 const langOf = post => (post?.lang === 'ms' ? 'ms' : 'en');
-const postUrl = (slug, lang = 'en') => `${SITES.portfolio.url}${LANGS[lang].path}/${slug}`;
-const displayUrl = (slug, lang = 'en') => `${SITES.portfolio.url.replace(/^https?:\/\/(www\.)?/, '')}${LANGS[lang].path.replace(/\//g, ' › ')} › ${slug || 'your-article'}`;
+const postUrl = (slug, lang = 'en') => `${BLOG_URL}${LANGS[lang].path}/${slug}`;
+const displayUrl = (slug, lang = 'en') => `${BLOG_URL.replace(/^https?:\/\/(www\.)?/, '')}${LANGS[lang].path.replace(/\//g, ' › ')} › ${slug || 'your-article'}`;
 /** The same article in the other language, if there is one. */
 export const findTranslation = (post, posts) => (post ? posts.find(p => p.lang !== post.lang && (p.translation_of === post.id || (post.translation_of && post.translation_of === p.id))) : null);
 
@@ -103,7 +103,7 @@ function List({ blog, Link }) {
     <div className="adm-head">
       <div><p className="eyebrow">Blog</p><h1>Articles</h1></div>
       <div className="adm-head-actions">
-        <a className="button button-secondary" href={`${SITES.portfolio.url}${LANGS[lang === 'ms' ? 'ms' : 'en'].path}`} target="_blank" rel="noreferrer"><Icon name="external" /> View blog</a>
+        <a className="button button-secondary" href={`${BLOG_URL}${LANGS[lang === 'ms' ? 'ms' : 'en'].path}`} target="_blank" rel="noreferrer"><Icon name="external" /> View blog</a>
         <Link to={lang === 'ms' ? '/blog/new?lang=ms' : '/blog/new'} className="button button-primary"><Icon name="plus" /> New {lang === 'ms' ? 'Malay ' : ''}article</Link>
       </div>
     </div>
@@ -436,11 +436,11 @@ function Cover({ form, set }) {
 
 /* ---------- SEO ---------- */
 
-// The portfolio draws each article's share image from its title (/blog/<slug>/og.png). Shown for live articles;
+// The website draws each article's share image from its title (/blog/<slug>/opengraph-image). Shown for live articles;
 // v follows the last save so the preview refreshes after an update.
 function ShareCard({ post, live, dirty }) {
   const [failed, setFailed] = useState(false);
-  const src = post && live ? `${postUrl(post.slug, langOf(post))}/og.png?v=${new Date(post.updated_at).getTime().toString(36)}` : null;
+  const src = post && live ? `${postUrl(post.slug, langOf(post))}/opengraph-image?v=${new Date(post.updated_at).getTime().toString(36)}` : null;
   useEffect(() => setFailed(false), [src]);
   return <div className="bl-share">
     <span className="bl-label-row">Share image <small>Facebook, LinkedIn, X, WhatsApp</small></span>
@@ -461,7 +461,7 @@ function SeoPanel({ form, set, seo, post, live, dirty }) {
       <small>The phrase people type into Google that this article answers.</small>
     </label>
 
-    <SerpPreview url={displayUrl(form.slug, form.lang)} title={title} description={desc} />
+    <SerpPreview site="Omni Systems" url={displayUrl(form.slug, form.lang)} title={title} description={desc} />
 
     <label className="adm-field"><span className="bl-label-row">SEO title <Counter value={form.seo_title || form.title} range={TITLE_RANGE} /></span>
       <input value={form.seo_title} onChange={e => set('seo_title', e.target.value.slice(0, 120))} placeholder={form.title || 'Defaults to the article title'} />
@@ -531,7 +531,7 @@ function SellPanel({ form, set, onInsert }) {
   const move = (i, d) => { const next = [...form.products]; [next[i], next[i + d]] = [next[i + d], next[i]]; set('products', next); };
 
   return <div className="bl-panel">
-    <p className="bl-panel-intro">Readers buy when the product solves the problem the article describes. Put one card where it helps, and list the rest at the end.</p>
+    <p className="bl-panel-intro">Readers act when the product or service solves the problem the article describes. Put one card where it helps, and list the rest at the end.</p>
 
     <div className="bl-sell-block">
       <div className="bl-sell-head"><h3>In the article</h3><button type="button" className="button button-secondary bl-small" onClick={() => setPicker('inline')}><Icon name="plus" /> Insert card</button></div>
@@ -548,7 +548,7 @@ function SellPanel({ form, set, onInsert }) {
           <button type="button" className="adm-icon-btn bl-down" disabled={i === chosen.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><Icon name="chevron" /></button>
           <button type="button" className="adm-icon-btn" onClick={() => set('products', form.products.filter((_, j) => j !== i))} aria-label="Remove"><Icon name="close" /></button>
         </span>
-      </li>)}</ul> : <p className="bl-muted">Pick 1–3 products to show after the article.</p>}
+      </li>)}</ul> : <p className="bl-muted">Pick 1–3 products or services to show after the article.</p>}
     </div>
 
     {picker && <ProductPicker
@@ -566,7 +566,7 @@ function SellPanel({ form, set, onInsert }) {
 function ProductLine({ item }) {
   return <span className={`bl-product-line${item.missing ? ' is-missing' : ''}`}>
     <span className="bl-picker-thumb">{item.image ? <img src={item.image} alt="" /> : (item.title || '?').slice(0, 1)}</span>
-    <span><b>{item.title}</b><small>{item.missing ? 'Not found in the hub' : `${PRODUCT_TYPES[item.type]?.label} · ${item.price}`}</small></span>
+    <span><b>{item.title}</b><small>{item.missing ? 'Not found in Website → Products or Services' : `${PRODUCT_TYPES[item.type]?.label} · ${item.price}`}</small></span>
   </span>;
 }
 

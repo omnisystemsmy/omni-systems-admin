@@ -1,6 +1,6 @@
-// Blog analytics: how articles turn readers into hub leads. Numbers come from blog_stats(days, post_id) in Supabase,
-// which counts site_events: views and "read to the end" on the portfolio, product-card clicks, then the visits,
-// downloads, buy clicks and enquiries on the hub that arrived from an article's link (utm campaign "blog:<slug>").
+// Blog analytics: how articles turn readers into enquiries. Numbers come from blog_stats(days, post_id) in Supabase,
+// which counts the website's site_events: views and "read to the end" on the article, product and service card clicks,
+// visits that went on to a service or product page, then WhatsApp, call, email and contact-form enquiries in the same visit.
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Icon } from '../../ui/shared';
@@ -10,8 +10,8 @@ import { Delta, RankBars, compact, nf } from '../Dashboard';
 export const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
 const MISSING = ['PGRST202', '42883'];
 const EMPTY_M = { views: 0, visitors: 0, reads: 0, clicks: 0, hub_visits: 0, leads: 0, views_previous: 0 };
-const LEAD_LABEL = { download: 'Downloaded', buy_click: 'Clicked buy', app_open: 'Opened app', enquiry_click: 'WhatsApp enquiry' };
-const TYPE_LABEL = { resource: 'Resource', course: 'Course', app: 'App', service: 'Service' };
+const LEAD_LABEL = { enquiry_click: 'WhatsApp, call or email', contact_submit: 'Contact form' };
+const TYPE_LABEL = { product: 'Product', service: 'Service', page: 'Page', link: 'Link' };
 
 export const rate = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 export const metricsOf = (stats, id) => ({ ...EMPTY_M, ...(stats?.posts?.[id] || {}) });
@@ -44,15 +44,15 @@ function steps(now) {
   return [
     { key: 'views', icon: 'eye', label: 'Views', value: now.views, note: `${plural(now.visitors, 'visitor')}` },
     { key: 'reads', icon: 'check', label: 'Read to the end', value: now.reads, note: `${rate(now.reads, now.visitors)}% of visitors` },
-    { key: 'clicks', icon: 'tag', label: 'Product clicks', value: now.clicks, note: `${rate(now.clicks, now.views)}% of views` },
-    { key: 'hub_visits', icon: 'globe', label: 'Hub visits', value: now.hub_visits, note: 'from article links' },
-    { key: 'leads', icon: 'spark', label: 'Leads', value: now.leads, note: 'downloads, buys, enquiries' },
+    { key: 'clicks', icon: 'tag', label: 'Card clicks', value: now.clicks, note: `${rate(now.clicks, now.views)}% of views` },
+    { key: 'hub_visits', icon: 'globe', label: 'Went on to services', value: now.hub_visits, note: 'service or product pages' },
+    { key: 'leads', icon: 'spark', label: 'Enquiries', value: now.leads, note: 'WhatsApp, call, email, forms' },
   ];
 }
 const plural = (n, word) => `${nf.format(n)} ${n === 1 ? word : `${word}s`}`;
 
 function Notice({ missing, error }) {
-  if (missing) return <div className="adm-banner"><span>Blog analytics is not set up yet. Push the migration <code>20261207000000_blog_analytics.sql</code>, then reload.</span></div>;
+  if (missing) return <div className="adm-banner"><span>Blog analytics is not set up yet. Push the migration <code>20261215000000_omni_blog.sql</code>, then reload.</span></div>;
   if (error) return <div className="adm-banner is-error"><span>Blog analytics could not load: {error}</span></div>;
   return null;
 }
@@ -87,7 +87,7 @@ export function RowMetrics({ m, live }) {
     <span title="Views"><Icon name="eye" /><b>{compact(m.views)}</b></span>
     <span title="Read to the end (share of visitors)"><Icon name="check" /><b>{rate(m.reads, m.visitors)}%</b></span>
     <span title="Product clicks"><Icon name="tag" /><b>{compact(m.clicks)}</b></span>
-    <span title="Leads on the hub" className={m.leads ? 'is-lead' : ''}><Icon name="spark" /><b>{compact(m.leads)}</b></span>
+    <span title="Enquiries" className={m.leads ? 'is-lead' : ''}><Icon name="spark" /><b>{compact(m.leads)}</b></span>
   </span>;
 }
 
@@ -113,7 +113,7 @@ export function StatsPanel({ post, live }) {
   const [days, setDays] = useState(30);
   const state = useBlogStats(days, post?.id || null);
   if (!post || !live) {
-    return <div className="bl-panel"><p className="bl-muted">Numbers appear here once the article is live: views, how many read to the end, product clicks and the leads it brings to the hub.</p></div>;
+    return <div className="bl-panel"><p className="bl-muted">Numbers appear here once the article is live: views, how many read to the end, card clicks and the enquiries it brings.</p></div>;
   }
   const { stats, loading, missing, error } = state;
   const now = numbers(stats?.totals?.current);
@@ -142,17 +142,17 @@ export function StatsPanel({ post, live }) {
       </div>
 
       <div className="bl-stat-block">
-        <h3>Product cards clicked</h3>
+        <h3>Cards clicked</h3>
         {stats.products.length ? <ul className="bl-stat-list">{stats.products.map((p, i) => <li key={i}>
           <span><b>{p.title || 'Unknown'}</b><small>{TYPE_LABEL[p.item_type] || 'Item'}</small></span><strong>{nf.format(p.count)}</strong>
         </li>)}</ul> : <p className="bl-muted">No clicks yet. Cards near the problem they solve get clicked most.</p>}
       </div>
 
       <div className="bl-stat-block">
-        <h3>Leads on the hub</h3>
+        <h3>Enquiries</h3>
         {stats.leads.length ? <ul className="bl-stat-list">{stats.leads.map((l, i) => <li key={i}>
           <span><b>{l.title || 'Unknown'}</b><small>{LEAD_LABEL[l.event] || l.event} · {TYPE_LABEL[l.item_type] || 'Item'}</small></span><strong>{nf.format(l.count)}</strong>
-        </li>)}</ul> : <p className="bl-muted">None yet. A lead is a download, buy click, app open or WhatsApp enquiry by someone who came from this article.</p>}
+        </li>)}</ul> : <p className="bl-muted">None yet. An enquiry is a WhatsApp, call or email click, or a contact form, by someone who read this article.</p>}
       </div>
 
       <p className="bl-stat-note"><Icon name="clock" /><span>Counted by URL, so changing the slug starts again from zero. Your own visits are skipped once you open the site with <code>?notrack=1</code>.</span></p>

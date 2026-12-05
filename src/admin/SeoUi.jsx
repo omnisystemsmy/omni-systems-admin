@@ -41,9 +41,9 @@ export function Counter({ value, range }) {
 }
 
 /** How the page looks as a Google result. */
-export function SerpPreview({ site = 'Yusuf Aiman', url, title, description }) {
+export function SerpPreview({ site = 'Omni Systems', url, title, description }) {
   return <div className="bl-serp" aria-label="Google preview">
-    <span className="bl-serp-site"><i>Y</i><span><b>{site}</b><small>{url}</small></span></span>
+    <span className="bl-serp-site"><i>{site.slice(0, 1)}</i><span><b>{site}</b><small>{url}</small></span></span>
     <span className="bl-serp-title">{title.length > 62 ? `${title.slice(0, 60)}…` : title}</span>
     <span className="bl-serp-desc">{description.length > 160 ? `${description.slice(0, 157)}…` : description}</span>
   </div>;

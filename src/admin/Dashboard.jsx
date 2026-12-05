@@ -1,12 +1,11 @@
 // Dashboard: real visitor analytics for the Omni Systems website plus the state of the content.
 // Numbers come from Supabase: dashboard_stats(days) counts site_events (recorded by the website's app/api/track, see
 // lib/track.ts there) in the database; content counts come from the content tables. Nothing here is sample data.
-// The traffic chart stacks one series per site that had views (website = ink, then the logo cyan and blue), so it
-// stays correct in light and dark mode. Hub and portfolio only show up if they still send events.
+// Only website events (site = 'website') are counted.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from '../ui/shared';
-import { ENTITIES, GROUPS, projectPageGaps } from './entities';
+import { ENTITIES, GROUPS } from './entities';
 import { SITES } from '../lib/sites';
 import { friendlyError } from './controls';
 
@@ -21,10 +20,9 @@ const EVENT_ICON = {
   resume_download: 'file', contact_submit: 'mail', outbound_click: 'link',
   article_read: 'check', newsletter_signup: 'mail',
 };
-const SITE_LABEL = { website: 'Website', hub: 'Hub', portfolio: 'Portfolio' };
-// Chart order, bottom of the stack first.
-const SERIES = ['website', 'portfolio', 'hub'];
-const seriesIn = daily => { const live = SERIES.filter(key => daily.some(d => Number(d[key] || 0) > 0)); return live.length ? live : ['website']; };
+const SITE_LABEL = { website: 'Website' };
+const SERIES = ['website'];
+const seriesIn = () => SERIES;
 const dayTotal = (d, keys) => keys.reduce((sum, key) => sum + Number(d[key] || 0), 0);
 
 export const nf = new Intl.NumberFormat('en-MY');
@@ -85,11 +83,10 @@ function counters(stats) {
     visitors: { now: Number(stats?.totals?.visitors_all || 0), before: Number(stats?.totals?.visitors_all_previous || 0) },
     views: pair(SERIES.map(site => `${site}:page_view`)),
     siteViews: Object.fromEntries(SERIES.map(site => [site, pair([`${site}:page_view`])])),
-    downloads: pair(['hub:download', 'portfolio:resume_download']),
     whatsapp: pair(['website:enquiry_click']),
     forms: pair(['website:contact_submit']),
-    leads: pair(['website:enquiry_click', 'website:contact_submit', 'hub:enquiry_click', 'portfolio:contact_submit']),
-    clicks: pair(['website:outbound_click', 'hub:buy_click', 'hub:app_open', 'portfolio:outbound_click']),
+    leads: pair(['website:enquiry_click', 'website:contact_submit']),
+    clicks: pair(['website:outbound_click']),
   };
 }
 
@@ -296,13 +293,11 @@ function LiveActivity({ stats }) {
 function Attention({ content, Link }) {
   const items = [];
   const add = (count, text, to) => { if (count > 0) items.push({ count, text, to }); };
-  const noCover = key => (content[key] || []).filter(row => row.status === 'published' && !row.cover_url).length;
-  add((content.projects || []).filter(row => projectPageGaps(row).length).length, 'Projects with an incomplete page', '/projects');
-  add((content.resources || []).filter(row => !(Number(row.price) > 0) && !row.file_url).length, 'Resources with no file or price', '/resources');
-  add(noCover('projects'), 'Live projects without a cover', '/projects');
-  add(noCover('resources'), 'Live resources without a cover', '/resources');
-  add(noCover('courses'), 'Live courses without a cover', '/courses');
-  add(noCover('services'), 'Live services without a cover', '/services');
+  const liveWithout = (key, column) => (content[key] || []).filter(row => row.status === 'published' && !row[column]).length;
+  add(liveWithout('website-portfolio', 'image_url'), 'Live projects without an image', '/website-portfolio');
+  add(liveWithout('website-products', 'logo_url'), 'Live products without a logo', '/website-products');
+  add(liveWithout('website-team', 'photo_url'), 'Team members without a photo', '/website-team');
+  add(liveWithout('website-services', 'focus_keyword'), 'Live services without a focus keyword', '/website-services');
   for (const group of GROUPS) for (const key of group.entities) {
     const drafts = (content[key] || []).filter(row => row.status !== 'published').length;
     add(drafts, `${drafts === 1 ? 'Draft' : 'Drafts'} in ${ENTITIES[key].label}`, `/${key}?status=draft`);

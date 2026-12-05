@@ -10,8 +10,6 @@ import { PLATFORMS } from './social/platforms';
 // ---------------------------------------------------------------------------
 export const NAV_ICONS = {
   'website-services': 'layers', 'website-categories': 'tag', 'website-products': 'star', 'website-portfolio': 'folder', 'website-about': 'globe', 'website-team': 'users',
-  resources: 'book', courses: 'play', apps: 'phone', services: 'layers',
-  projects: 'folder', experiences: 'briefcase', skills: 'code', achievements: 'award', about: 'user', resumes: 'file', updates: 'message',
 };
 export const NAV = [
   { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid']] },
@@ -19,10 +17,7 @@ export const NAV = [
   { label: 'Social', items: [['social-posts', '/social', 'Posts', 'send'], ['social-calendar', '/social/calendar', 'Calendar', 'calendar'], ['social-accounts', '/social/accounts', 'Accounts', 'users']] },
   ...GROUPS.map(group => ({
     label: group.label,
-    items: [
-      ...group.entities.map(key => [key, `/${key}`, ENTITIES[key].label, NAV_ICONS[key] || 'file']),
-      ...(group.key === 'portfolio' ? [['pages', '/pages', 'Page SEO', 'search']] : []),
-    ],
+    items: group.entities.map(key => [key, `/${key}`, ENTITIES[key].label, NAV_ICONS[key] || 'file']),
   })),
 ];
 
@@ -145,13 +140,12 @@ export function CommandPalette({ open, onClose, navigate }) {
 }
 
 // ---------------------------------------------------------------------------
-// Notifications: visitor actions on both sites, social results, and accounts that need a reconnect.
+// Notifications: enquiries from omnisystems.my, blog newsletter sign-ups, social results, and accounts that need a reconnect.
 // "Seen" is remembered in this browser; the badge counts what came in since the panel was last opened.
 // ---------------------------------------------------------------------------
 const SEEN_KEY = 'ya-admin-notif-seen';
 const EVENT_TEXT = {
-  download: ['download', 'Downloaded'], buy_click: ['tag', 'Buy button clicked'], app_open: ['phone', 'App opened'],
-  enquiry_click: ['message', 'WhatsApp enquiry'], resume_download: ['file', 'Resume downloaded'], contact_submit: ['mail', 'Contact form sent'],
+  enquiry_click: ['message', 'WhatsApp, call or email'], contact_submit: ['mail', 'Contact form sent'],
   newsletter_signup: ['mail', 'Newsletter sign-up'],
 };
 
@@ -164,7 +158,7 @@ async function loadNotifications() {
   const activity = [
     ...(events.data || []).map((e, i) => ({
       id: `e-${e.created_at}-${i}`, at: e.created_at, icon: EVENT_TEXT[e.event][0], to: '/',
-      title: EVENT_TEXT[e.event][1], text: [e.item_title || e.item_slug, e.site === 'hub' ? 'Hub' : 'Portfolio'].filter(Boolean).join(' · '),
+      title: EVENT_TEXT[e.event][1], text: [e.item_title || e.item_slug, e.site === 'website' ? 'Website' : 'Blog'].filter(Boolean).join(' · '),
     })),
     ...(targets.data || []).map(t => ({
       id: `t-${t.id}`, at: t.updated_at, icon: t.status === 'failed' ? 'alert' : 'send', to: `/social/${t.post_id}`, bad: t.status === 'failed',

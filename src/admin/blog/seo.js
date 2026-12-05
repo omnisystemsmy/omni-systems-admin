@@ -50,7 +50,7 @@ const occurrences = (text, phrase) => {
  * post: { title, seo_title, seo_description, excerpt, slug, focus_keyword, content, cover_url, cover_alt, products }
  * Returns { score, checks: [{ id, group, status: 'good'|'ok'|'bad', label, tip }] }.
  */
-export function analyse(post, internalHosts = ['yusufaiman.me']) {
+export function analyse(post, internalHosts = ['omnisystems.my']) {
   const checks = [];
   const add = (group, id, status, label, tip = '') => checks.push({ group, id, status, label, tip });
   const md = post.content || '';

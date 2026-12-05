@@ -1,31 +1,29 @@
-// Hub items an article can sell: resources (ebooks…), courses, apps and services, in one shape.
-// The portfolio builds the same cards from the same tables (WEBSITE-YUSUF-AIMAN/src/lib/blog.ts).
+// What an article or newsletter can point readers to: the website's products and services (Website group,
+// tables web_products and web_services), in one shape. The website draws the same cards from the same rows
+// (components/content/Markdown.tsx there): `:::product {type="product" slug="…"} :::`.
 import { supabase } from '../../lib/supabase';
 import { SITES } from '../../lib/sites';
 
 export const PRODUCT_TYPES = {
-  resource: { label: 'Resource', table: 'products', path: slug => `/resources/${slug}` },
-  course: { label: 'Course', table: 'courses', path: slug => `/courses/${slug}` },
-  app: { label: 'App', table: 'apps', path: slug => `/apps/${slug}` },
-  service: { label: 'Service', table: 'services', path: (slug, row) => `/services/${DIVISION_SLUG[row?.division] || row?.division || 'website-development'}/${slug}` },
+  product: { label: 'Product', table: 'web_products' },
+  service: { label: 'Service', table: 'web_services' },
 };
-const DIVISION_SLUG = { web: 'website-development', 'web-applications': 'web-applications', desktop: 'desktop-software', mobile: 'mobile-applications' };
 
-const money = (value, currency = 'MYR') => (Number(value) > 0 ? `${currency === 'MYR' ? 'RM' : `${currency} `}${Number(value).toLocaleString('en-MY', { maximumFractionDigits: 2 })}` : '');
+const rm = n => `RM${Number(n || 0).toLocaleString('en-MY')}`;
+const STAGE = { concept: 'Concept', planning: 'Planning', design: 'Design', development: 'In development', 'internal-testing': 'Internal testing', beta: 'Beta', live: 'Live' };
 
 function shape(type, row) {
   const base = { type, slug: row.slug, key: `${type}:${row.slug}`, status: row.status };
-  switch (type) {
-    case 'resource': return { ...base, title: row.title, kind: row.type || 'Resource', text: row.description, image: row.cover_url, price: Number(row.price) > 0 ? money(row.price, row.currency) : row.file_url ? 'Free' : 'Coming soon', url: SITES.hub.url + PRODUCT_TYPES.resource.path(row.slug) };
-    case 'course': return { ...base, title: row.title, kind: `${row.level || ''} course`.trim(), text: row.description, image: row.cover_url, price: money(row.price, row.currency) || 'Free', url: SITES.hub.url + PRODUCT_TYPES.course.path(row.slug) };
-    case 'app': return { ...base, title: row.name, kind: `${row.category || 'App'}`, text: row.description, image: row.logo_url, price: row.availability === 'available' ? 'Available' : 'Coming soon', url: SITES.hub.url + PRODUCT_TYPES.app.path(row.slug) };
-    case 'service': return { ...base, title: row.name, kind: 'Service', text: row.short_description || row.overview, image: row.cover_url, price: Number(row.price_from) > 0 ? `From ${money(row.price_from, row.currency)}` : 'Get a quote', url: SITES.hub.url + PRODUCT_TYPES.service.path(row.slug, row) };
-    default: return base;
+  if (type === 'service') {
+    return { ...base, title: row.name, kind: row.code ? `Service · ${row.code}` : 'Service', text: row.scope, image: null,
+      price: `From ${rm(row.price_from)}`, url: `${SITES.website.url}/services/${row.division}/${row.slug}` };
   }
+  return { ...base, title: row.name, kind: row.kind || 'Product', text: row.positioning, image: row.logo_url || null,
+    price: STAGE[row.stage] || row.stage || '', url: row.has_page ? `${SITES.website.url}/products/${row.slug}` : row.url || `${SITES.website.url}/products` };
 }
 
 let cache = null;
-/** Every hub item, published first. Cached for the session; pass fresh to reload. */
+/** Every product and service, published first. Cached for the session; pass fresh to reload. */
 export async function loadCatalog(fresh = false) {
   if (cache && !fresh) return cache;
   cache = (async () => {

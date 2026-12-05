@@ -1,10 +1,10 @@
 // Email helpers shared by the newsletter functions: the site's email layout and Resend calls.
-// Secrets (Dashboard → Edge Functions → Secrets): RESEND_API_KEY, NEWSLETTER_FROM (e.g. "Yusuf Aiman <hello@yusufaiman.me>").
+// Secrets (Dashboard → Edge Functions → Secrets): RESEND_API_KEY, NEWSLETTER_FROM (e.g. "Omni Systems <newsletter@omnisystems.my>"),
+// optional SITE_URL (default https://www.omnisystems.my).
 import { env } from './util.ts';
 
 export type Lang = 'en' | 'ms';
-export const SITE = env('PORTFOLIO_URL', 'https://www.yusufaiman.me').replace(/\/+$/, '');
-export const HUB = env('HUB_URL', 'https://hub.yusufaiman.me').replace(/\/+$/, '');
+export const SITE = env('SITE_URL', 'https://www.omnisystems.my').replace(/\/+$/, '');
 
 export const esc = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
@@ -15,8 +15,8 @@ export function links(token: string, lang: Lang) {
 }
 
 const FOOT = {
-  en: { why: 'You get this because you subscribed to new guides on yusufaiman.me.', unsubscribe: 'Unsubscribe' },
-  ms: { why: 'Anda terima emel ini kerana melanggan panduan baharu di yusufaiman.me.', unsubscribe: 'Berhenti langganan' },
+  en: { why: 'You get this because you subscribed to new guides on omnisystems.my.', unsubscribe: 'Unsubscribe' },
+  ms: { why: 'Anda terima emel ini kerana melanggan panduan baharu di omnisystems.my.', unsubscribe: 'Berhenti langganan' },
 };
 
 /** The site's email frame: white card, black top bar, the content, then the footer with the unsubscribe link. */
@@ -28,9 +28,9 @@ export function layout({ lang, preview, inner, unsubscribe, why = true }: { lang
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;overflow:hidden">
 <tr><td style="height:6px;background:#0a0a0a"></td></tr>
-<tr><td style="padding:28px 32px 4px;font:500 11px/1.2 'JetBrains Mono',Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#71717a">Yusuf Aiman · Newsletter</td></tr>
+<tr><td style="padding:28px 32px 4px;font:500 11px/1.2 'JetBrains Mono',Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#71717a">Omni Systems · Newsletter</td></tr>
 ${inner}
-<tr><td style="padding:16px 32px;border-top:1px solid #e4e4e7;font-size:12px;line-height:1.6;color:#a1a1aa">${why ? `${esc(f.why)}<br>` : ''}<a href="${SITE}/blog" style="color:#71717a">yusufaiman.me</a> · <a href="${unsubscribe}" style="color:#71717a">${esc(f.unsubscribe)}</a></td></tr>
+<tr><td style="padding:16px 32px;border-top:1px solid #e4e4e7;font-size:12px;line-height:1.6;color:#a1a1aa">${why ? `${esc(f.why)}<br>` : ''}<a href="${SITE}/blog" style="color:#71717a">omnisystems.my</a> · <a href="${unsubscribe}" style="color:#71717a">${esc(f.unsubscribe)}</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 

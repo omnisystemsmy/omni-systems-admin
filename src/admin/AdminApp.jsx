@@ -1,15 +1,14 @@
-// Admin for Yusuf Aiman (admin.yusufaiman.me): sign in, then manage the hub (resources, courses, apps, services)
-// and the portfolio (projects, experience, skills, achievements, updates).
+// Omni Systems admin: sign in, then manage the website (omnisystems.my: services, categories, products, portfolio,
+// About page, team), the blog and social posts.
 // Security lives in Supabase RLS: only users in admin_users can write. This UI only reflects it.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon, ThemeToggle } from '../ui/shared';
-import { ENTITIES, GROUPS } from './entities';
+import { ENTITIES } from './entities';
 import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
 import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
 import Dashboard from './Dashboard';
 import Social from './social/Social';
-import PageSeo from './PageSeo.jsx';
 const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load it only on /blog
 const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
 const Newsletter = React.lazy(() => import('./blog/Newsletter')); // /blog/newsletter: write and send newsletters
@@ -26,13 +25,15 @@ import './admin.css';
 let leaveGuard = null; // set by the editor while it has unsaved changes
 const setLeaveGuard = guard => { leaveGuard = guard; };
 
-// Entities with `seo` (hub items, projects) also carry the SEO fields, About section and FAQ (ItemSeo.jsx).
+// Entities with `seo` (every website item) also carry the SEO fields, About section and FAQ (ItemSeo.jsx).
 const SEO_HAS_CONTENT = entity => seoColumns(entity.seo).includes('content');
+// An entity can limit its SEO cards to some rows (the About page: the hero row carries the page's SEO).
+const seoOn = (entity, form) => Boolean(entity.seo) && (!entity.seoFor || entity.seoFor(form || {}));
 const columnsOf = entity => (entity.seo ? [...entity.columns, ...seoColumns(entity.seo)] : entity.columns);
 const blankOf = (entity, ctx) => (entity.seo ? { ...SEO_BLANK, ...entity.blank(ctx) } : entity.blank(ctx));
 const payloadOf = (entity, form) => (entity.seo ? { ...entity.toPayload(form), ...seoPayload(entity.seo, form) } : entity.toPayload(form));
-// The hub and the website are built from the database, so a change to a live item asks for a rebuild.
-const REBUILT = new Set(['hub', 'website']);
+// The website is built from the database, so a change to a live item asks for a rebuild.
+const REBUILT = new Set(['website']);
 const affectsSite = (entity, ...rows) => REBUILT.has(entity.site) && rows.some(r => r?.status === 'published');
 
 function useAdminPath() {
@@ -105,7 +106,7 @@ function LoginView() {
     <form className="adm-auth-card" onSubmit={submit} noValidate>
       <div className="adm-auth-brand"><Brand /></div>
       <h1>Sign in</h1>
-      <p>Manage your hub and your portfolio.</p>
+      <p>Manage the Omni Systems website.</p>
       <label className="adm-field"><span>Email</span><input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="username" autoFocus disabled={busy} /></label>
       <label className="adm-field"><span>Password</span>
         <div className="adm-input-wrap"><input type={show ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" disabled={busy} />
@@ -148,7 +149,7 @@ function AccountMenu({ email }) {
   </div>;
 }
 
-// Sidebar (Overview, Social, Hub, Portfolio) + a top bar with the sidebar toggle, global search and notifications.
+// Sidebar (Overview, Blog, Social, Website) + a top bar with the sidebar toggle, global search and notifications.
 // Desktop: the sidebar collapses to icons (remembered in this browser). Under 1024px it slides in as a drawer.
 const SIDE_KEY = 'ya-admin-side';
 const isWide = () => window.matchMedia('(min-width: 1024px)').matches;
@@ -323,7 +324,7 @@ function ListView({ entity }) {
           const price = entity.row.price(row);
           return <div className="adm-row" role="listitem" key={row.id}>
             <Link to={`/${entity.key}/${row.id}`} className="adm-thumb-link" tabIndex={-1} aria-hidden="true"><Thumb thumb={entity.row.thumb(row)} /></Link>
-            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{entity.seo && <><ScoreBadge score={itemScore(entity.seo, row, ctx)} /> · </>}{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</small></div>
+            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{seoOn(entity, row) && <><ScoreBadge score={itemScore(entity.seo, row, ctx)} /> · </>}{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</small></div>
             <span className="adm-cell-muted">{entity.row.group(row, ctx)}</span>
             <span className={`adm-price is-${price.kind}`}>{price.label}</span>
             <span><span className={`adm-pill is-${row.status}`}>{row.status === 'published' ? 'Published' : 'Draft'}</span></span>
@@ -455,8 +456,8 @@ function EditView({ entity, id }) {
     <div className="adm-form-grid">
       <div className="adm-form-main">
         <Form {...{ form, set, setForm, errors, ctx, setCtx, isNew, setTitle, setSlug }} />
-        {entity.seo && SEO_HAS_CONTENT(entity) && <ContentCard form={form} set={set} folder={`${entity.key}/${form.slug || 'draft'}`} />}
-        {entity.seo && <FaqCard form={form} set={set} />}
+        {seoOn(entity, form) && SEO_HAS_CONTENT(entity) && <ContentCard form={form} set={set} folder={`${entity.key}/${form.slug || 'draft'}`} />}
+        {seoOn(entity, form) && <FaqCard form={form} set={set} />}
       </div>
       <aside className="adm-form-side">
         <section className="adm-card">
@@ -466,7 +467,7 @@ function EditView({ entity, id }) {
           <Field label="Position" hint="Lower numbers show first."><input type="number" value={form.sort_order} onChange={event => set('sort_order', event.target.value)} /></Field>
           {!isNew && row && <dl className="adm-meta"><div><dt>Created</dt><dd>{fmtDate(row.created_at)}</dd></div><div><dt>Updated</dt><dd>{fmtDate(row.updated_at)}</dd></div></dl>}
         </section>
-        {entity.seo && <SeoCard kindKey={entity.seo} form={form} set={set} ctx={ctx} />}
+        {seoOn(entity, form) && <SeoCard kindKey={entity.seo} form={form} set={set} ctx={ctx} />}
         <section className="adm-card adm-preview"><h2>Preview</h2><Preview form={form} ctx={ctx} /></section>
         {!isNew && <button className="adm-delete-link" type="button" onClick={() => setConfirmDelete(true)}><Icon name="trash" /> Delete {entity.singular}</button>}
       </aside>
@@ -504,9 +505,8 @@ export default function AdminApp() {
   const isDashboard = section === 'dashboard';
   const isSocial = section === 'social';
   const isBlog = section === 'blog';
-  const isPages = section === 'pages';
   const entity = ENTITIES[section];
-  useEffect(() => { if (!entity && !isDashboard && !isSocial && !isBlog && !isPages && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSocial, isBlog, isPages, auth.status]);
+  useEffect(() => { if (!entity && !isDashboard && !isSocial && !isBlog && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSocial, isBlog, auth.status]);
 
   if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
   if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
@@ -521,7 +521,6 @@ export default function AdminApp() {
   if (isBlog && id === 'newsletter') return <AdminShell session={auth.session} entityKey="blog-newsletter"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Newsletter view={sub} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
   if (isBlog && id === 'subscribers') return <AdminShell session={auth.session} entityKey="blog-subscribers"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Subscribers Link={Link} /></React.Suspense></AdminShell>;
   if (isBlog) return <AdminShell session={auth.session} entityKey="blog"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Blog view={id} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
-  if (isPages) return <AdminShell session={auth.session} entityKey="pages"><SiteContext.Provider value="portfolio"><PageSeo view={id} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></SiteContext.Provider></AdminShell>;
   if (!entity) return null;
 
   return <AdminShell session={auth.session} entityKey={entity.key}>

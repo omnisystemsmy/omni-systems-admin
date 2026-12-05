@@ -1,9 +1,9 @@
-// Newsletter sign-up with double opt-in. Called by the portfolio's /api/newsletter (server to server; verify_jwt off).
+// Newsletter sign-up with double opt-in. Called by the website's /api/newsletter (server to server; verify_jwt off).
 //   POST { action: 'subscribe', email, lang, source }  → saves the address as pending and emails a confirmation link
 //   POST { action: 'confirm', token }                   → pending → subscribed
 //   POST { action: 'unsubscribe', token }               → unsubscribed
 // The answer to subscribe is the same whether or not the address is already on the list, so nobody can test addresses.
-// Secrets (Dashboard → Edge Functions → Secrets): RESEND_API_KEY, NEWSLETTER_FROM (e.g. "Yusuf Aiman <hello@yusufaiman.me>").
+// Secrets (Dashboard → Edge Functions → Secrets): RESEND_API_KEY, NEWSLETTER_FROM (e.g. "Omni Systems <newsletter@omnisystems.my>").
 import { serviceClient } from '../_shared/util.ts';
 import { EmailError, esc, layout, links, sendOne, type Lang } from '../_shared/email.ts';
 
@@ -19,17 +19,17 @@ const COPY = {
     subject: 'Confirm your subscription',
     preview: 'One click and you will get new guides by email.',
     hello: 'Hi,',
-    body: 'Thanks for signing up for new guides from Yusuf Aiman: websites, apps and software for business, in plain words. Please confirm that this is your address.',
+    body: 'Thanks for signing up for new guides from Omni Systems: websites, apps and software for business, in plain words. Please confirm that this is your address.',
     button: 'Confirm subscription',
-    ignore: 'If you did not sign up, ignore this email and you will not hear from me.',
+    ignore: 'If you did not sign up, ignore this email and you will not hear from us.',
   },
   ms: {
     subject: 'Sahkan langganan anda',
     preview: 'Satu klik dan anda akan terima panduan baharu melalui emel.',
     hello: 'Hai,',
-    body: 'Terima kasih kerana melanggan panduan baharu daripada Yusuf Aiman: laman web, aplikasi dan perisian untuk perniagaan, dalam bahasa yang mudah. Sila sahkan bahawa ini alamat emel anda.',
+    body: 'Terima kasih kerana melanggan panduan baharu daripada Omni Systems: laman web, aplikasi dan perisian untuk perniagaan, dalam bahasa yang mudah. Sila sahkan bahawa ini alamat emel anda.',
     button: 'Sahkan langganan',
-    ignore: 'Jika anda tidak mendaftar, abaikan emel ini dan anda tidak akan menerima apa-apa daripada saya.',
+    ignore: 'Jika anda tidak mendaftar, abaikan emel ini dan anda tidak akan menerima apa-apa daripada kami.',
   },
 };
 

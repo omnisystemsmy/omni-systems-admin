@@ -1,30 +1,30 @@
 // Turns a newsletter issue (Markdown) into the email a subscriber gets. Used by newsletter-send/index.ts.
 import { Marked, type Tokens, type TokenizerAndRendererExtension } from 'npm:marked@15';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { HUB, SITE, esc, layout, links, type Lang, type Mail } from '../_shared/email.ts';
+import { SITE, esc, layout, links, type Lang, type Mail } from '../_shared/email.ts';
 import { parseEmbed, youtubeThumb } from '../_shared/embeds.ts';
 
 export type Issue = { id: string; subject: string; preheader: string; body: string; audience: 'en' | 'ms' | 'all'; status: string; post_id: string | null };
 export type Subscriber = { id: string; email: string; lang: Lang; token: string };
 export type Item = { title: string; kind: string; text: string; url: string; cta: string; image: string | null };
 
-const DIVISION_SLUG: Record<string, string> = { web: 'website-development', 'web-applications': 'web-applications', desktop: 'desktop-software', mobile: 'mobile-applications' };
-const TABLES: Record<string, string> = { resource: 'products', course: 'courses', app: 'apps', service: 'services' };
+// Cards an issue can carry: the website's products and services (the admin's Website group).
+const TABLES: Record<string, string> = { product: 'web_products', service: 'web_services' };
 const CALLOUT: Record<Lang, Record<string, string>> = { en: { tip: 'Tip', note: 'Note', warning: 'Warning' }, ms: { tip: 'Tip', note: 'Nota', warning: 'Amaran' } };
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
 
+const rm = (n: unknown) => `RM${Number(n || 0).toLocaleString('en-MY')}`;
+
 function shape(type: string, row: Record<string, unknown>): Item {
   const slug = s(row.slug);
-  if (type === 'course') return { title: s(row.title), kind: `${s(row.level)} course`.trim(), text: s(row.description), url: `${HUB}/courses/${slug}`, cta: 'View course', image: s(row.cover_url) || null };
-  if (type === 'app') return { title: s(row.name), kind: s(row.category) || 'App', text: s(row.description), url: `${HUB}/apps/${slug}`, cta: 'See the app', image: s(row.logo_url) || null };
-  if (type === 'service') return { title: s(row.name), kind: 'Service', text: s(row.short_description) || s(row.overview), url: `${HUB}/services/${DIVISION_SLUG[s(row.division)] || s(row.division) || 'website-development'}/${slug}`, cta: 'Get a quote', image: s(row.cover_url) || null };
-  const free = !(Number(row.price) > 0) && Boolean(row.file_url);
-  return { title: s(row.title), kind: s(row.type) || 'Resource', text: s(row.description), url: `${HUB}/resources/${slug}`, cta: free ? 'Download free' : 'Get it', image: s(row.cover_url) || null };
+  if (type === 'service') return { title: s(row.name), kind: `Service · from ${rm(row.price_from)}`, text: s(row.scope), url: `${SITE}/services/${s(row.division)}/${slug}`, cta: 'Get a quote', image: null };
+  const url = row.has_page ? `${SITE}/products/${slug}` : s(row.url) || `${SITE}/products`;
+  return { title: s(row.name), kind: s(row.kind) || 'Product', text: s(row.positioning), url, cta: 'See the product', image: s(row.logo_url) || null };
 }
 
 const parseAttrs = (raw = '') => Object.fromEntries([...raw.matchAll(/(\w+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
 
-/** Hub items used in the body, keyed "type:slug" (published only). */
+/** Products and services used in the body, keyed "type:slug" (published only). */
 export async function loadItems(db: SupabaseClient, body: string) {
   const wanted = [...body.matchAll(/:::product\s+\{([^}]*)\}/g)].map(m => parseAttrs(m[1])).filter(a => TABLES[a.type] && a.slug);
   const items = new Map<string, Item>();
@@ -56,7 +56,7 @@ const inline = (html: string) => html.replace(/<(p|h2|h3|h4|ul|ol|li|blockquote|
 
 function render(issue: Issue, lang: Lang, items: Map<string, Item>, campaign: string) {
   const tag = (url: string) => {
-    if (!/^https:\/\/(www\.)?(hub\.)?yusufaiman\.me/.test(url)) return url;
+    if (!/^https:\/\/(www\.)?omnisystems\.my/.test(url)) return url;
     const u = new URL(url);
     u.searchParams.set('utm_source', 'newsletter');
     u.searchParams.set('utm_medium', 'email');

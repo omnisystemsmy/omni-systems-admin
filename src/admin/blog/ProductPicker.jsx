@@ -1,4 +1,4 @@
-// Modal list of every hub item (resources, courses, apps, services) to put in an article.
+// Modal list of the website's products and services to put in an article.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../ui/shared';
 import { loadCatalog, PRODUCT_TYPES } from './catalog';
@@ -42,7 +42,7 @@ export default function ProductPicker({ title = 'Add a product', onPick, onClose
         </div>
         <label className="adm-search bl-picker-search">
           <Icon name="search" />
-          <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown} placeholder="Search ebooks, courses, apps, services…" aria-label="Search products" />
+          <input ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown} placeholder="Search products and services…" aria-label="Search products" />
         </label>
         <div className="adm-seg bl-picker-types" role="radiogroup" aria-label="Type">
           {[['all', 'All'], ...Object.entries(PRODUCT_TYPES).map(([key, def]) => [key, `${def.label}s`])].map(([key, label]) => (
@@ -56,7 +56,7 @@ export default function ProductPicker({ title = 'Add a product', onPick, onClose
                 <span className="bl-picker-thumb">{item.image ? <img src={item.image} alt="" loading="lazy" /> : item.title.slice(0, 1)}</span>
                 <span className="bl-picker-text">
                   <b>{item.title}</b>
-                  <small>{PRODUCT_TYPES[item.type].label} · {item.kind} · {item.price}{item.status !== 'published' && <em> · not live in hub</em>}</small>
+                  <small>{PRODUCT_TYPES[item.type].label} · {item.kind} · {item.price}{item.status !== 'published' && <em> · not live on the website</em>}</small>
                 </span>
                 <Icon name="plus" />
               </button>

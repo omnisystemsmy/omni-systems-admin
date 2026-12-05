@@ -1,4 +1,4 @@
-// SEO for hub items and portfolio projects: the "About" section (Markdown, same editor as articles), an FAQ, and a
+// SEO for the website items: the "About this page" section (Markdown, same editor as articles), an FAQ, and a
 // side card with the focus keyword, Google preview, SEO title and description, and the score (seoRules.js).
 // An entity opts in with `seo: '<kind>'` (a key of SEO_KINDS); AdminApp adds these fields to its form and payload.
 import React, { Suspense, useMemo } from 'react';
@@ -46,7 +46,7 @@ export function SeoCard({ kindKey, form, set, ctx }) {
     </label>
     <Switch label="Hide from search engines" hint="Keeps the page out of Google and the sitemap. It still opens from a link." checked={Boolean(form.noindex)} onChange={value => set('noindex', value)} />
     <SeoChecks checks={seo.checks} />
-    {kind.host.startsWith('hub') && <p className="adm-note">After you save a published item, the hub rebuilds its search pages and sitemap by itself (about 2 minutes).</p>}
+    {kind.host === 'omnisystems.my' && <p className="adm-note">After you save a published item, omnisystems.my rebuilds by itself (a few minutes), with this title, description, text and FAQ.</p>}
   </section>;
 }
 

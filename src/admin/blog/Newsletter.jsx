@@ -4,7 +4,7 @@
 // which renders the Markdown into the site's email layout and sends through Resend, in chunks the page keeps calling.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { SITES } from '../../lib/sites';
+import { BLOG_URL } from '../../lib/sites';
 import { Icon } from '../../ui/shared';
 import { ConfirmDialog, toast, friendlyError, fmtDate } from '../controls';
 import RichEditor from './RichEditor';
@@ -139,7 +139,7 @@ function List({ nl, Link }) {
 /* ====================================================================== */
 
 function fromPostTemplate(post) {
-  const url = `${SITES.portfolio.url}${LANGS[post.lang === 'ms' ? 'ms' : 'en'].path}/${post.slug}`;
+  const url = `${BLOG_URL}${LANGS[post.lang === 'ms' ? 'ms' : 'en'].path}/${post.slug}`;
   const products = (Array.isArray(post.products) ? post.products : []).slice(0, 2).map(p => `:::product {type="${p.type}" slug="${p.slug}"} :::`).join('\n\n');
   const ms = post.lang === 'ms';
   const body = [
@@ -148,7 +148,7 @@ function fromPostTemplate(post) {
     post.excerpt || '',
     `[${ms ? 'Baca panduan penuh' : 'Read the full guide'} →](${url})`,
     products ? `${ms ? 'Mungkin berguna juga:' : 'You might also find these useful:'}\n\n${products}` : '',
-    ms ? 'Terima kasih kerana membaca,\nYusuf' : 'Thanks for reading,\nYusuf',
+    ms ? 'Terima kasih kerana membaca,\nPasukan Omni Systems' : 'Thanks for reading,\nThe Omni Systems team',
   ].filter(Boolean).join('\n\n');
   return { subject: post.title, preheader: (post.excerpt || '').slice(0, 200), body, audience: ms ? 'ms' : 'en', post_id: post.id };
 }
@@ -303,7 +303,7 @@ function Editor({ issue, fromPost, nl, Link, navigate, setLeaveGuard }) {
               <option value="">{posts.length ? 'Pick a live article…' : 'No live articles yet'}</option>
               {posts.map(p => <option key={p.id} value={p.id}>{LANGS[p.lang === 'ms' ? 'ms' : 'en'].short} · {p.title}</option>)}
             </select>
-            <small>{linkedPost ? <>Clicks from this email count toward <a href={`${SITES.portfolio.url}${LANGS[linkedPost.lang === 'ms' ? 'ms' : 'en'].path}/${linkedPost.slug}`} target="_blank" rel="noreferrer">{linkedPost.title}</a> in its stats.</> : 'Fills in the subject, a short intro, the link and its products.'}</small>
+            <small>{linkedPost ? <>Clicks from this email count toward <a href={`${BLOG_URL}${LANGS[linkedPost.lang === 'ms' ? 'ms' : 'en'].path}/${linkedPost.slug}`} target="_blank" rel="noreferrer">{linkedPost.title}</a> in its stats.</> : 'Fills in the subject, a short intro, the link and its products.'}</small>
           </label>
         </div>}
 
