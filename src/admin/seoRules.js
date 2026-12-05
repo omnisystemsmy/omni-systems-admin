@@ -56,6 +56,46 @@ export const SEO_KINDS = {
     description: f => f.description || f.summary || '',
     keywordHint: 'e.g. clinic booking system',
   },
+  // app/experience/[slug] and app/achievements/[slug] in the portfolio (components/work/WorkEntry.tsx).
+  experiences: {
+    ...PORTFOLIO, content: true, wordsGoal: 200, image: f => f.logo_url, path: f => `/experience/${f.slug}`,
+    title: f => `${f.title}${f.organisation ? ` at ${f.organisation}` : ''} | Yusuf Aiman`,
+    description: f => portfolioTopUp(f.description, `Yusuf Aiman's role as ${f.title}${f.organisation ? ` at ${f.organisation}` : ''}${f.period ? `, ${f.period}` : ''}.`),
+    keywordHint: 'e.g. software developer cyberjaya',
+  },
+  achievements: {
+    ...PORTFOLIO, content: true, wordsGoal: 200, image: f => f.cover_url, path: f => `/achievements/${f.slug}`,
+    title: f => `${f.title}${f.year ? ` (${f.year})` : ''} | Yusuf Aiman`,
+    description: f => portfolioTopUp(f.description, `${f.category || 'An'} achievement by Yusuf Aiman${f.organisation ? `, ${f.organisation}` : ''}${f.year ? `, ${f.year}` : ''}.`),
+    keywordHint: 'e.g. dean\'s list mmu',
+  },
+  // The portfolio's main pages (admin Page SEO screen, table page_seo). The text written here is extra: the page
+  // already has its own, so a shorter text is enough. Every page has the site's share image.
+  pages: {
+    ...PORTFOLIO, content: true, wordsGoal: 150, image: () => true, path: f => f.path,
+    title: f => PAGE_DEFAULTS[f.path]?.title || '',
+    description: f => PAGE_DEFAULTS[f.path]?.description || '',
+    keywordHint: 'e.g. full-stack developer malaysia',
+  },
+};
+
+// Same as the portfolio's entryDescription (components/work/WorkEntry.tsx): add the line only if it still fits.
+function portfolioTopUp(text, extra) {
+  const clean = String(text || '').trim();
+  const longer = `${clean.replace(/\.?$/, '.')} ${extra}`.trim();
+  return clean.length < 120 && longer.length <= 160 ? longer : clean;
+}
+
+/** The portfolio's main pages and the title and description in its code (used when the admin leaves them empty). */
+export const PAGE_DEFAULTS = {
+  '/': { key: 'home', label: 'Home', title: 'Yusuf Aiman | Full-Stack Developer & Software Engineer', description: 'Yusuf Aiman is a full-stack developer and software engineer in Cyberjaya, Malaysia. Explore his web apps, mobile projects, business systems and experience.' },
+  '/about': { key: 'about', label: 'About', title: 'About Yusuf Aiman | Developer, Founder & Entrepreneur', description: "Learn about Yusuf Aiman's journey through technology, entrepreneurship, education, leadership, and software development." },
+  '/projects': { key: 'projects', label: 'Projects', title: 'Software Development Projects | Yusuf Aiman', description: 'Explore software projects by Yusuf Aiman, including full-stack web applications, mobile apps, business systems, and digital platforms.' },
+  '/experience': { key: 'experience', label: 'Experience', title: 'Experience | Yusuf Aiman — Software Developer', description: "Explore Yusuf Aiman's professional experience in software development, digital marketing, entrepreneurship, and organisational leadership." },
+  '/skills': { key: 'skills', label: 'Skills', title: 'Technical Skills & Technologies | Yusuf Aiman', description: "Discover Yusuf Aiman's technical skills in Next.js, React, TypeScript, Flutter, Supabase, Laravel, and modern software development." },
+  '/achievements': { key: 'achievements', label: 'Achievements', title: 'Achievements & Leadership | Yusuf Aiman', description: "Explore Yusuf Aiman's academic achievements, entrepreneurial milestones, leadership experience, and community involvement." },
+  '/resume': { key: 'resume', label: 'Resume', title: 'Resume | Yusuf Aiman — Full-Stack Developer', description: "View Yusuf Aiman's professional resume: experience, projects, education, skills and achievements." },
+  '/contact': { key: 'contact', label: 'Contact', title: 'Contact Yusuf Aiman | Developer in Malaysia', description: 'Contact Yusuf Aiman for software development opportunities, technical collaborations, professional discussions, and digital projects.' },
 };
 
 export const fullTitle = (kind, form) => {
@@ -103,7 +143,7 @@ export function analyseItem(kindKey, form, ctx) {
     add('Keyword', 'kw-title', inTitle ? 'good' : 'bad', inTitle ? 'Keyword is in the SEO title' : 'Put the keyword in the SEO title', 'Near the start works best.');
     const kwSlug = slugify(keyword);
     const inSlug = (form.slug || '').includes(kwSlug) || kwSlug.split('-').filter(w => w.length > 2).every(w => (form.slug || '').includes(w));
-    add('Keyword', 'kw-slug', inSlug ? 'good' : 'ok', inSlug ? 'Keyword is in the URL' : 'Put the keyword in the URL (slug)', 'Change the slug before you share the link: an old link stops working.');
+    if (kindKey !== 'pages') add('Keyword', 'kw-slug', inSlug ? 'good' : 'ok', inSlug ? 'Keyword is in the URL' : 'Put the keyword in the URL (slug)', 'Change the slug before you share the link: an old link stops working.');
     const inDesc = norm(desc).includes(keyword);
     add('Keyword', 'kw-desc', inDesc ? 'good' : 'ok', inDesc ? 'Keyword is in the meta description' : 'Use the keyword in the meta description');
     const inIntro = norm(intro).includes(keyword);
@@ -125,8 +165,9 @@ export function analyseItem(kindKey, form, ctx) {
 
   // Content
   if (kind.content) {
-    add('Content', 'words', words >= 300 ? 'good' : words >= 120 ? 'ok' : 'bad', `About section: ${words.toLocaleString('en-MY')} words`,
-      'Pages that rank explain who it is for, what is inside and why it helps. Aim for 300+ words.');
+    const goal = kind.wordsGoal || 300;
+    add('Content', 'words', words >= goal ? 'good' : words >= goal * 0.4 ? 'ok' : 'bad', `${kindKey === 'pages' ? 'Page text' : 'About section'}: ${words.toLocaleString('en-MY')} words`,
+      `Pages that rank explain who it is for, what is inside and why it helps. Aim for ${goal}+ words.`);
     add('Content', 'h2', heads.some(h => h.level === 2) ? 'good' : words ? 'ok' : 'bad', heads.some(h => h.level === 2) ? 'Has section headings' : 'Add section headings (H2)', 'e.g. “What you will learn”, “Who it is for”.');
   }
   add('Content', 'faq', faqs.length >= 3 ? 'good' : faqs.length ? 'ok' : 'bad', `${faqs.length} FAQ question${faqs.length === 1 ? '' : 's'}`, 'Answer 3–6 questions buyers ask. Google can show them under your result.');

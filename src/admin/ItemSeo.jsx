@@ -39,7 +39,7 @@ export function SeoCard({ kindKey, form, set, ctx }) {
     <SerpPreview site={kind.site} url={`${kind.host} › ${kind.path(form, ctx).split('/').filter(Boolean).join(' › ')}`} title={title || 'Page title'} description={desc || 'Add a meta description: one or two sentences that make people want to click.'} />
     <label className="adm-field"><span className="bl-label-row">SEO title <Counter value={title} range={ITEM_TITLE_RANGE} /></span>
       <input value={form.seo_title} onChange={e => set('seo_title', e.target.value.slice(0, 120))} placeholder={kind.title(form) || 'Defaults to the name'} />
-      <small>{kind.suffix ? `“${kind.suffix.replace(/^ \| /, '')}” is added at the end unless your title has a “|”.` : 'Empty uses the name.'}</small>
+      <small>{kind.suffix ? `“${kind.suffix.replace(/^ \| /, '')}” is added at the end unless your title has a “|”.` : 'Leave empty to use the default shown in grey.'}</small>
     </label>
     <label className="adm-field"><span className="bl-label-row">Meta description <Counter value={desc} range={ITEM_DESC_RANGE} /></span>
       <textarea rows={3} value={form.seo_description} onChange={e => set('seo_description', e.target.value.slice(0, 320))} placeholder={kind.description(form) || 'Defaults to the description'} />
@@ -50,10 +50,12 @@ export function SeoCard({ kindKey, form, set, ctx }) {
   </section>;
 }
 
-export function ContentCard({ form, set, folder }) {
+const CONTENT_INTRO = 'The main text of the page and what Google ranks. Explain who it is for, what is inside, how it helps and what makes it different. Use headings (H2) and link related pages.';
+
+export function ContentCard({ form, set, folder, title = 'About this page', intro = CONTENT_INTRO }) {
   return <section className="adm-card">
-    <h2>About this page</h2>
-    <p className="adm-card-intro">The main text of the page and what Google ranks. Explain who it is for, what is inside, how it helps and what makes it different. Use headings (H2) and link related pages.</p>
+    <h2>{title}</h2>
+    <p className="adm-card-intro">{intro}</p>
     <Suspense fallback={<div className="bl-editor is-loading" aria-busy="true">Loading the editor…</div>}>
       <ContentEditor value={form.content || ''} onChange={md => set('content', md)} folder={folder} />
     </Suspense>

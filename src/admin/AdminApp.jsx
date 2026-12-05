@@ -9,6 +9,7 @@ import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
 import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
 import Dashboard from './Dashboard';
 import Social from './social/Social';
+import PageSeo from './PageSeo.jsx';
 const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load it only on /blog
 const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
 const Newsletter = React.lazy(() => import('./blog/Newsletter')); // /blog/newsletter: write and send newsletters
@@ -500,8 +501,9 @@ export default function AdminApp() {
   const isDashboard = section === 'dashboard';
   const isSocial = section === 'social';
   const isBlog = section === 'blog';
+  const isPages = section === 'pages';
   const entity = ENTITIES[section];
-  useEffect(() => { if (!entity && !isDashboard && !isSocial && !isBlog && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSocial, isBlog, auth.status]);
+  useEffect(() => { if (!entity && !isDashboard && !isSocial && !isBlog && !isPages && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSocial, isBlog, isPages, auth.status]);
 
   if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
   if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
@@ -516,6 +518,7 @@ export default function AdminApp() {
   if (isBlog && id === 'newsletter') return <AdminShell session={auth.session} entityKey="blog-newsletter"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Newsletter view={sub} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
   if (isBlog && id === 'subscribers') return <AdminShell session={auth.session} entityKey="blog-subscribers"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Subscribers Link={Link} /></React.Suspense></AdminShell>;
   if (isBlog) return <AdminShell session={auth.session} entityKey="blog"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Blog view={id} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
+  if (isPages) return <AdminShell session={auth.session} entityKey="pages"><SiteContext.Provider value="portfolio"><PageSeo view={id} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></SiteContext.Provider></AdminShell>;
   if (!entity) return null;
 
   return <AdminShell session={auth.session} entityKey={entity.key}>

@@ -645,7 +645,7 @@ const ACHIEVEMENT_CATEGORIES = ['Academic', 'Entrepreneurship', 'Leadership', 'T
 const initialsOf = text => (text || 'New').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
 
 const experiences = {
-  key: 'experiences', site: 'portfolio', table: 'experiences', label: 'Experience', singular: 'experience', titleKey: 'title',
+  key: 'experiences', seo: 'experiences', site: 'portfolio', table: 'experiences', label: 'Experience', singular: 'experience', titleKey: 'title',
   groupHeader: 'Category', priceHeader: 'Period',
   columns: ['title', 'slug', 'organisation', 'category', 'period', 'is_current', 'description', 'skills', 'logo_url', 'link_url', 'featured', 'status', 'sort_order'],
   blank: () => ({ title: '', slug: '', organisation: '', category: 'Professional', period: '', is_current: false, description: '', skills: [], logo_url: '', link_url: '', featured: false, status: 'draft', sort_order: 0 }),
@@ -690,11 +690,11 @@ const experiences = {
     price: row => ({ kind: row.is_current ? 'free' : 'soon', label: row.period || (row.is_current ? 'Current' : '—') }),
   },
   search: row => `${row.title} ${row.slug} ${row.organisation} ${row.category} ${(row.skills || []).join(' ')}`,
-  publicPath: () => '/experience',
+  publicPath: row => `/experience/${row.slug}`,
 };
 
 const achievements = {
-  key: 'achievements', site: 'portfolio', table: 'achievements', label: 'Achievements', singular: 'achievement', titleKey: 'title',
+  key: 'achievements', seo: 'achievements', site: 'portfolio', table: 'achievements', label: 'Achievements', singular: 'achievement', titleKey: 'title',
   groupHeader: 'Category', priceHeader: 'Year',
   columns: ['title', 'slug', 'organisation', 'category', 'year', 'description', 'cover_url', 'link_url', 'featured', 'status', 'sort_order'],
   blank: () => ({ title: '', slug: '', organisation: '', category: 'Academic', year: '', description: '', cover_url: '', link_url: '', featured: false, status: 'draft', sort_order: 0 }),
@@ -736,7 +736,7 @@ const achievements = {
     price: row => ({ kind: 'soon', label: row.year || '—' }),
   },
   search: row => `${row.title} ${row.slug} ${row.organisation} ${row.category} ${row.year}`,
-  publicPath: () => '/achievements',
+  publicPath: row => `/achievements/${row.slug}`,
 };
 
 // ---------------------------------------------------------------------------
