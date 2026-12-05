@@ -287,3 +287,4 @@ All migrations are pushed, and the seeds below were run on 2026-12-04 (7 experie
 The hub redirects `/admin` here, so deploy this app before pushing the hub.
 # yusuf-aiman-admin
 # yusuf-aiman-admin
+# omni-systems-admin
