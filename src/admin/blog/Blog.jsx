@@ -1,6 +1,6 @@
 // Blog: articles for yusufaiman.me/blog. /blog lists them, /blog/new and /blog/<id> open the editor.
 // Writing happens in RichEditor (Markdown underneath); the side panel scores SEO, holds settings and
-// the products the article sells.
+// the products the article sells. Stats.jsx shows how articles perform (views to hub leads, from blog_stats).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { SITES } from '../../lib/sites';
@@ -11,6 +11,7 @@ import RichEditor from './RichEditor';
 import ProductPicker from './ProductPicker';
 import { loadCatalog, findItem, PRODUCT_TYPES } from './catalog';
 import { analyse, scoreLabel, slugify, readingMinutes, TITLE_RANGE, DESC_RANGE } from './seo';
+import { BlogPerformance, RowMetrics, StatsPanel, metricsOf, useBlogStats } from './Stats';
 import './blog.css';
 
 const MISSING = ['PGRST205', '42P01'];
@@ -65,20 +66,25 @@ export default function Blog({ view, Link, navigate, setLeaveGuard }) {
 /* ====================================================================== */
 
 const FILTERS = [['all', 'All'], ['published', 'Live'], ['scheduled', 'Scheduled'], ['draft', 'Drafts']];
+const SORTS = { recent: 'Recently edited', views: 'Most viewed', clicks: 'Most product clicks', leads: 'Most leads' };
 
 function List({ blog, Link }) {
   const [filter, setFilter] = useState('all');
   const [lang, setLang] = useState(() => new URLSearchParams(window.location.search).get('lang') || 'all');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('recent');
+  const [days, setDays] = useState(30);
+  const perf = useBlogStats(days);
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
   const inLang = useMemo(() => blog.posts.filter(p => lang === 'all' || langOf(p) === lang), [blog.posts, lang]);
   const rows = useMemo(() => {
     const q = query.toLowerCase().trim();
     return inLang
-      .map(post => ({ post, state: postState(post), seo: analyse(post), other: findTranslation(post, blog.posts) }))
-      .filter(row => (filter === 'all' || row.state === filter) && (!q || `${row.post.title} ${row.post.category} ${row.post.tags.join(' ')} ${row.post.focus_keyword || ''}`.toLowerCase().includes(q)));
-  }, [inLang, blog.posts, filter, query]);
+      .map(post => ({ post, state: postState(post), seo: analyse(post), other: findTranslation(post, blog.posts), m: metricsOf(perf.stats, post.id) }))
+      .filter(row => (filter === 'all' || row.state === filter) && (!q || `${row.post.title} ${row.post.category} ${row.post.tags.join(' ')} ${row.post.focus_keyword || ''}`.toLowerCase().includes(q)))
+      .sort((a, b) => (sort === 'recent' ? 0 : b.m[sort] - a.m[sort]));
+  }, [inLang, blog.posts, filter, query, sort, perf.stats]);
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([key]) => [key, key === 'all' ? inLang.length : inLang.filter(p => postState(p) === key).length])), [inLang]);
   const langCounts = useMemo(() => ({ all: blog.posts.length, en: blog.posts.filter(p => langOf(p) === 'en').length, ms: blog.posts.filter(p => langOf(p) === 'ms').length }), [blog.posts]);
 
@@ -100,6 +106,7 @@ function List({ blog, Link }) {
         <Link to={lang === 'ms' ? '/blog/new?lang=ms' : '/blog/new'} className="button button-primary"><Icon name="plus" /> New {lang === 'ms' ? 'Malay ' : ''}article</Link>
       </div>
     </div>
+    {blog.posts.some(p => postState(p) === 'published') && <BlogPerformance state={perf} days={days} setDays={setDays} />}
     <div className="adm-toolbar bl-toolbar">
       <div className="adm-seg" role="radiogroup" aria-label="Language">
         {[['all', 'All'], ['en', 'English'], ['ms', 'Malay']].map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={lang === key} className={lang === key ? 'active' : ''} onClick={() => setLang(key)}>{label} <small>{langCounts[key]}</small></button>)}
@@ -107,16 +114,24 @@ function List({ blog, Link }) {
       <div className="adm-seg" role="radiogroup" aria-label="Show">
         {FILTERS.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label} <small>{counts[key]}</small></button>)}
       </div>
+      <label className="bl-sort"><Icon name="sort" /><span className="sr-only">Sort</span>
+        <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort articles">
+          {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}{key !== 'recent' ? ` (${days} days)` : ''}</option>)}
+        </select>
+      </label>
       <label className="adm-search"><Icon name="search" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search articles" aria-label="Search articles" /></label>
     </div>
     {rows.length ? <div className="adm-list bl-list">
-      {rows.map(({ post, state, seo, other }) => <div className="bl-row" key={post.id}>
+      {rows.map(({ post, state, seo, other, m }) => <div className="bl-row" key={post.id}>
         <Link to={`/blog/${post.id}`} className="adm-thumb bl-thumb" tabIndex={-1} aria-hidden="true">{post.cover_url ? <img src={post.cover_url} alt="" loading="lazy" /> : <Icon name="file" />}</Link>
         <div className="adm-row-title">
           <Link to={`/blog/${post.id}`}><span className={`bl-lang is-${langOf(post)}`} title={LANGS[langOf(post)].label}>{LANGS[langOf(post)].short}</span>{post.title || 'Untitled'}{post.featured && <span className="bl-featured" title="Featured"><Icon name="star" /></span>}</Link>
           <small>{post.category} · {post.word_count.toLocaleString('en-MY')} words · {state === 'draft' ? `edited ${fmtDate(post.updated_at)}` : state === 'scheduled' ? `goes live ${fmtWhen(post.published_at)}` : fmtDate(post.published_at)}
             {other ? <> · {LANGS[langOf(other)].short} edition {postState(other) === 'published' ? 'live' : postState(other)}</> : langOf(post) === 'en' ? <> · no Malay edition</> : null}</small>
         </div>
+        {state === 'published' && perf.stats
+          ? <Link to={`/blog/${post.id}?tab=stats`} className="bl-metrics-link" title="Open the article's stats"><RowMetrics m={m} live /></Link>
+          : <RowMetrics live={false} />}
         <ScoreBadge score={seo.score} />
         <span className={`adm-pill bl-state is-${state}`}>{STATE_LABEL[state]}</span>
         <div className="adm-row-actions">
@@ -169,7 +184,10 @@ const COPY_TO_TRANSLATION = ['slug', 'title', 'excerpt', 'content', 'cover_url',
 function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveGuard }) {
   const [form, setForm] = useState(() => fromRow(post, newLang));
   const [slugTouched, setSlugTouched] = useState(Boolean(post?.slug));
-  const [tab, setTab] = useState('seo');
+  const [tab, setTab] = useState(() => {
+    const asked = new URLSearchParams(window.location.search).get('tab');
+    return ['seo', 'settings', 'sell', 'outline', 'stats'].includes(asked) ? asked : 'seo';
+  });
   const [saving, setSaving] = useState('');
   const [dirty, setDirty] = useState(false);
   const [scheduling, setScheduling] = useState(false);
@@ -355,7 +373,7 @@ function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveG
 
       <aside className="bl-side" aria-label="Article settings">
         <div className="adm-seg bl-tabs" role="tablist">
-          {[['seo', 'SEO', seo.score], ['settings', 'Settings'], ['sell', 'Sell', form.products.length || null], ['outline', 'Outline']].map(([key, label, badge]) => (
+          {[['seo', 'SEO', seo.score], ['settings', 'Settings'], ['sell', 'Sell', form.products.length || null], ['outline', 'Outline'], ['stats', 'Stats']].map(([key, label, badge]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
               {label}{badge != null && <small>{badge}</small>}
             </button>
@@ -365,6 +383,7 @@ function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveG
         {tab === 'settings' && <SettingsPanel form={form} set={set} setSlug={v => { setSlugTouched(true); set('slug', v); }} errors={errors} tagSuggestions={tagSuggestions} post={post}
           translation={{ other, linkable, busy: translating, create: createTranslation, link: linkTranslation, unlink: unlinkTranslation, Link }} />}
         {tab === 'sell' && <SellPanel form={form} set={set} onInsert={item => editorRef.current?.insertProduct({ type: item.type, slug: item.slug })} />}
+        {tab === 'stats' && <StatsPanel post={post} live={state === 'published'} />}
         {tab === 'outline' && <OutlinePanel seo={seo} minutes={minutes} onJump={i => editorRef.current?.scrollToHeading(i)} />}
       </aside>
     </div>

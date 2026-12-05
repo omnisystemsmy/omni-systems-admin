@@ -13,15 +13,17 @@ const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
 const EVENT_LABEL = {
   page_view: 'Viewed', download: 'Downloaded', buy_click: 'Clicked buy', app_open: 'Opened app', enquiry_click: 'WhatsApp enquiry',
   resume_download: 'Downloaded resume', contact_submit: 'Sent contact form', outbound_click: 'Opened link',
+  article_read: 'Read to the end',
 };
 const EVENT_ICON = {
   page_view: 'eye', download: 'download', buy_click: 'tag', app_open: 'external', enquiry_click: 'message',
   resume_download: 'file', contact_submit: 'mail', outbound_click: 'link',
+  article_read: 'check',
 };
 const SITE_LABEL = { hub: 'Hub', portfolio: 'Portfolio' };
 
-const nf = new Intl.NumberFormat('en-MY');
-const compact = n => (n >= 10000 ? new Intl.NumberFormat('en-MY', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : nf.format(n));
+export const nf = new Intl.NumberFormat('en-MY');
+export const compact = n => (n >= 10000 ? new Intl.NumberFormat('en-MY', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : nf.format(n));
 const shortDate = value => new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short' }).format(new Date(value));
 const longDate = value => new Intl.DateTimeFormat('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value));
 const timeOf = value => new Intl.DateTimeFormat('en-MY', { hour: 'numeric', minute: '2-digit' }).format(new Date(value));
@@ -88,7 +90,7 @@ function counters(stats) {
 // ---------------------------------------------------------------------------
 // Pieces
 // ---------------------------------------------------------------------------
-function Delta({ now, before, days }) {
+export function Delta({ now, before, days }) {
   if (!before && !now) return <span className="dash-delta">No data yet</span>;
   if (!before) return <span className="dash-delta">New in {days} days</span>;
   const change = Math.round(((now - before) / before) * 100);
@@ -192,7 +194,7 @@ function TrafficChart({ daily }) {
   </div>;
 }
 
-function RankBars({ rows }) {
+export function RankBars({ rows }) {
   const max = Math.max(1, ...rows.map(r => r.value));
   return <ol className="dash-rank">{rows.map(row => <li key={row.label}>
     <div className="dash-rank-name"><span>{row.label}</span><b>{nf.format(row.value)}</b></div>

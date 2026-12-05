@@ -60,7 +60,7 @@ Admin emails stay out of migrations, because migrations are committed.
 | `/social/new`, `/social/:id` | Composer: accounts grouped by brand (a toggle per platform, platform quick-picks, saved selections), one text with optional per-account text, emoji and saved hashtag sets, a Threads thread (extra parts posted as replies; "Split" cuts long text), media with video covers, per-platform settings (YouTube title/tags/category, Instagram collaborators, TikTok privacy and disclosures, LinkedIn visibility, Facebook link), private labels, feed-style previews per account, checks, and a sticky bar with Save draft / Post now / Schedule (Ctrl/⌘+S saves a draft). Once something has gone out, the post is read-only and shows links to the live posts. |
 | `/social/calendar` | Month calendar (agenda list on phones) with thumbnails, a state legend and platform / label filters. Drag a post to another day to move it. |
 | `/social/accounts` | Connect, reconnect and disconnect accounts; shows when a sign-in needs renewing. |
-| `/blog` | Articles for yusufaiman.me/blog: All / Live / Scheduled / Drafts, search, an SEO score per article. Row actions: open on the site, delete. |
+| `/blog` | Articles for yusufaiman.me/blog: a Performance strip for the whole blog (see Blog analytics), All / Live / Scheduled / Drafts, language filter, sort (recent, most viewed, most product clicks, most leads), search, numbers and an SEO score per article. Row actions: open on the site, delete. |
 | `/blog/new`, `/blog/:id` | Article editor (see Blog editor below). |
 
 **Sidebar** (`AdminShell` in `src/admin/AdminApp.jsx`): sections grouped as Overview (Dashboard), Social (Posts, Calendar, Accounts), Hub and Portfolio, each with an icon; the active one is filled. At the bottom: links to both live sites, the account menu (email, Sign out) and the theme toggle. The panel button in the top bar collapses it to an icon rail (labels show on hover; remembered in this browser). Under 1024px the same button opens it as a drawer.
@@ -142,6 +142,22 @@ The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipT
   - "New Malay article" (Create menu, or `/blog/new?lang=ms`) starts a Malay article. A new article can also switch language in Settings.
   - **Editions**: in Settings → Language, "Create Malay edition" copies the article into a linked Malay draft to translate. You can instead link an existing article in the other language, or unlink. A linked pair is stored as `translation_of` (the Malay article points at the English one), and the portfolio uses it for hreflang and the "Read in English / Baca dalam Bahasa Melayu" link.
 
+## Blog analytics
+
+`src/admin/blog/Stats.jsx` reads `blog_stats(days, post_id)`, which counts `site_events` in the database. Real data only.
+
+- **The reader journey**, for 7, 30 or 90 days and compared with the period before:
+  1. **Views** and visitors of the article on the portfolio;
+  2. **Read to the end**: visitors who reached the end of the text after at least 10 seconds (`article_read`);
+  3. **Product clicks**: clicks on its product cards (`buy_click` on the portfolio);
+  4. **Hub visits**: visits to the hub that came from the article's links;
+  5. **Leads**: downloads, buy clicks, app opens and WhatsApp enquiries on the hub in those visits.
+- **Where it shows**:
+  - the Performance strip at the top of `/blog` (all articles), plus views, read rate, clicks and leads on each live row. Click the numbers to open that article's stats;
+  - the **Stats** tab in the editor (`/blog/<id>?tab=stats`): the journey, views per day, where readers come from, which product cards were clicked and which leads followed.
+- **How the hub knows the article**: article links carry `utm_campaign=<slug>` (`ms/<slug>` for Malay). The hub keeps it for the visit as `campaign = blog:<slug>`.
+- An article is matched by its current URL, so changing a slug starts its numbers again.
+
 ## Code
 
 The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list and editor. Everything specific to a section is one object in `src/admin/entities.jsx`:
@@ -173,7 +189,7 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `src/styles/site.css` | A copy of the hub's `styles.css`, so previews look like the real cards. Re-copy it when the hub's card styles change. |
 | `src/admin/admin.css` | Admin-only styles |
 | `src/admin/social/` | Social section: `Social.jsx` (posts, calendar, accounts), `Composer.jsx`, `AccountPicker.jsx`, `Previews.jsx` + `previews.css` (feed-style previews), `platforms.jsx` (limits, checks, brand marks, brand grouping), `data.js` (queries, uploads, video covers), `social.css` |
-| `src/admin/blog/` | Blog: `Blog.jsx` (list, editor page, side panel), `RichEditor.jsx`, `extensions.jsx` (product, callout, slash menu), `ProductPicker.jsx`, `catalog.js` (hub items in one shape), `seo.js` (score and checks), `blog.css` |
+| `src/admin/blog/` | Blog: `Blog.jsx` (list, editor page, side panel), `RichEditor.jsx`, `extensions.jsx` (product, callout, slash menu), `ProductPicker.jsx`, `catalog.js` (hub items in one shape), `seo.js` (score and checks), `Stats.jsx` (analytics from `blog_stats`), `blog.css` |
 | `supabase/functions/` | Edge Functions for social posting: `social-connect` (sign-in URL), `social-callback` (OAuth return), `social-publish` (posts due items; called by pg_cron). Shared code in `_shared/`. |
 
 ## Database
@@ -195,6 +211,7 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000700_social.sql` | Social posting: `social_accounts`, `social_tokens` and `social_oauth_states` (no grants to anon/authenticated: Edge Functions only), `social_posts`, `social_post_targets`, the `social_claim_targets` work queue, the public `social` bucket (admin writes), and two pg_cron jobs (publish check every minute; token refresh daily). Pushed and functions deployed 2026-12-04. Setup: `docs/social-setup.md`. |
 | `20261205000800_social_labels.sql` | `social_posts.labels` (private labels for sorting and filtering; at most 20). Pushed 2026-12-05. |
 | `20261206000000_blog.sql` | `blog_posts`: Markdown articles with SEO fields and products (jsonb). `lang` and `translation_of` are ready for Malay editions. The public can read an article only when `status = published` and `published_at <= now()`, so a future date schedules it. Admins read and write everything. Pushed 2026-12-05. |
+| `20261207000000_blog_analytics.sql` | `site_events.campaign` (`<utm_medium>:<utm_campaign>` of the visit; insert allowed like the other columns) and the `article_read` event. Adds `blog_stats(days, post_id)`: per article and blog-wide views, visitors, reads, product clicks, hub visits and leads, plus views per day, sources, products clicked and leads (security invoker: admins only). |
 
 All migrations are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 
