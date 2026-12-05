@@ -379,7 +379,7 @@ function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveG
             </button>
           ))}
         </div>
-        {tab === 'seo' && <SeoPanel form={form} set={set} seo={seo} />}
+        {tab === 'seo' && <SeoPanel form={form} set={set} seo={seo} post={post} live={state === 'published'} dirty={dirty} />}
         {tab === 'settings' && <SettingsPanel form={form} set={set} setSlug={v => { setSlugTouched(true); set('slug', v); }} errors={errors} tagSuggestions={tagSuggestions} post={post}
           translation={{ other, linkable, busy: translating, create: createTranslation, link: linkTranslation, unlink: unlinkTranslation, Link }} />}
         {tab === 'sell' && <SellPanel form={form} set={set} onInsert={item => editorRef.current?.insertProduct({ type: item.type, slug: item.slug })} />}
@@ -460,7 +460,21 @@ function Counter({ value, range }) {
   return <span className={`bl-counter is-${status}`}><i style={{ width: `${(pct * 0.48).toFixed(1)}px` }} /><b>{n}/{range[1]}</b></span>;
 }
 
-function SeoPanel({ form, set, seo }) {
+// The portfolio draws each article's share image from its title (/blog/<slug>/og.png). Shown for live articles;
+// v follows the last save so the preview refreshes after an update.
+function ShareCard({ post, live, dirty }) {
+  const [failed, setFailed] = useState(false);
+  const src = post && live ? `${postUrl(post.slug, langOf(post))}/og.png?v=${new Date(post.updated_at).getTime().toString(36)}` : null;
+  useEffect(() => setFailed(false), [src]);
+  return <div className="bl-share">
+    <span className="bl-label-row">Share image <small>Facebook, LinkedIn, X, WhatsApp</small></span>
+    {src && !failed ? <a href={src} target="_blank" rel="noreferrer" title="Open the share image"><img src={src} alt="Share image of this article" width="1200" height="630" loading="lazy" onError={() => setFailed(true)} /></a>
+      : <div className="bl-share-empty">{failed ? 'The share image could not load. It appears a minute after publishing.' : 'Made automatically from the title, topic and cover (JPG or PNG) once the article is live.'}</div>}
+    {src && dirty && <small>Shows the last saved version. Update to refresh it.</small>}
+  </div>;
+}
+
+function SeoPanel({ form, set, seo, post, live, dirty }) {
   const title = form.seo_title || form.title || 'Article title';
   const desc = form.seo_description || form.excerpt || 'Add a meta description: one or two sentences that make people want to click.';
   const groups = useMemo(() => {
@@ -492,6 +506,8 @@ function SeoPanel({ form, set, seo }) {
     <label className="adm-field"><span className="bl-label-row">Meta description <Counter value={form.seo_description || form.excerpt} range={DESC_RANGE} /></span>
       <textarea rows={3} value={form.seo_description} onChange={e => set('seo_description', e.target.value.slice(0, 320))} placeholder={form.excerpt || 'Defaults to the summary'} />
     </label>
+
+    <ShareCard post={post} live={live} dirty={dirty} />
 
     {groups.map(([group, checks]) => <div className="bl-checks" key={group}>
       <h3>{group}</h3>

@@ -128,7 +128,7 @@ The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipT
   - `:::product {type="course" slug="x"} :::`: a card for a hub resource, course, app or service;
   - `:::callout {type="tip"}` … `:::`: a tip, note or warning.
 - **Side panel**:
-  - **SEO** (`seo.js`): a score out of 100 and a Google preview. It also has the SEO title and meta description with length bars, and the focus keyword. A checklist covers keyword placement and density, length, headings, FAQ, cover and image alt text, internal and external links, and product cards.
+  - **SEO** (`seo.js`): a score out of 100 and a Google preview. It also has the SEO title and meta description with length bars, and the focus keyword. A checklist covers keyword placement and density, length, headings, FAQ, cover and image alt text, internal and external links, and product cards. Below the fields, a preview of the share image the portfolio makes from the title, topic and cover (live articles only).
   - **Settings**: URL slug, tags, Featured, Hide from search engines (noindex).
   - **Sell**: product cards in the text, plus the products for the closing "Take the next step" section (`ProductPicker.jsx`, `catalog.js`).
   - **Outline**: headings (click to jump), words, reading time.
