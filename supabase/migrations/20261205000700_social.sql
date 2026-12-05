@@ -207,7 +207,7 @@ begin
   select decrypted_secret into secret from vault.decrypted_secrets where name = 'social_cron_secret' limit 1;
   if secret is null then return; end if;
   perform net.http_post(
-    url := 'https://uyionvutboouumbliwdo.supabase.co/functions/v1/social-publish',
+    url := 'https://vxumpkyafpeazqqextka.supabase.co/functions/v1/social-publish',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', secret),
     body := jsonb_build_object('task', task),
     timeout_milliseconds := 5000

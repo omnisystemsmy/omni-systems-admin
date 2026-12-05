@@ -9,6 +9,7 @@ import { PLATFORMS } from './social/platforms';
 // Navigation
 // ---------------------------------------------------------------------------
 export const NAV_ICONS = {
+  'website-services': 'layers', 'website-categories': 'tag', 'website-products': 'star', 'website-portfolio': 'folder', 'website-about': 'globe', 'website-team': 'users',
   resources: 'book', courses: 'play', apps: 'phone', services: 'layers',
   projects: 'folder', experiences: 'briefcase', skills: 'code', achievements: 'award', about: 'user', resumes: 'file', updates: 'message',
 };

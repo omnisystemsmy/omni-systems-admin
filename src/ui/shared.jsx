@@ -55,10 +55,10 @@ export function Icon({ name }) {
 }
 
 export function ThemeToggle() {
-  const [theme, setTheme] = useState(() => window.localStorage.getItem('yusuf-theme') || 'light');
+  const [theme, setTheme] = useState(() => window.localStorage.getItem('omni-admin-theme') || window.localStorage.getItem('yusuf-theme') || 'light');
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem('yusuf-theme', theme);
+    window.localStorage.setItem('omni-admin-theme', theme);
   }, [theme]);
   const dark = theme === 'dark';
   return <button className="theme-toggle" type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} title={dark ? 'Switch to light mode' : 'Switch to dark mode'}><Icon name={dark ? 'moon' : 'sun'} /></button>;

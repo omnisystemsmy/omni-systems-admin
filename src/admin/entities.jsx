@@ -1,10 +1,10 @@
-// What the admin can manage. Hub: resources, courses, apps, services. Portfolio: projects, experience, skills, achievements, the About page, resumes, updates.
+// What the admin can manage. Website (omnisystems.my): services, service categories, products, portfolio, About page, team. Hub: resources, courses, apps, services. Portfolio: projects, experience, skills, achievements, the About page, resumes, updates.
 // Each entity says which columns it has, how its form looks, how it is validated and how a row is listed.
-import React from 'react';
+import React, { useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { productFromRow, courseFromRow } from '../lib/mappers';
 import { formatPrice, getPricing } from '../ui/shared';
-import { SiteImg } from '../lib/sites';
+import { SiteImg, siteAsset } from '../lib/sites';
 import { Field, Segmented, Switch, TagInput, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl, slugify, toast } from './controls';
 
 // Distinct values from a column, merged with sensible defaults, as [value, label] options.
@@ -1008,12 +1008,425 @@ const resumes = {
   publicPath: () => '/resume',
 };
 
+// ---------------------------------------------------------------------------
+// Website (omnisystems.my): services and their categories, products, portfolio, the About page and the team.
+// Tables web_* (supabase/migrations/20261213000000_website_content.sql). The website reads the published rows when it
+// builds, so saving a live item rebuilds it (deploy.js → site-deploy).
+// ---------------------------------------------------------------------------
+const rm = n => `RM${Number(n || 0).toLocaleString('en-MY')}`;
+const HUE_LABEL = { cyan: 'Cyan', blue: 'Blue', yellow: 'Yellow', red: 'Red' };
+const HUE_HEX = { cyan: '#1FC6C1', blue: '#38B6FF', yellow: '#EDC936', red: '#F16161' };
+const DIV_CODE_RE = /^[A-Z]{2,5}$/;
+
+async function webDivisions() {
+  const { data } = await supabase.from('web_divisions').select('slug, code, name, tab, hue').order('sort_order').order('name');
+  return data || [];
+}
+const webDivision = (ctx, slug) => (ctx?.divisions || []).find(d => d.slug === slug);
+const webDivisionName = (ctx, slug) => webDivision(ctx, slug)?.name || slug;
+
+function SelectField({ label, value, options, onChange, error, hint }) {
+  return <Field label={label} error={error} hint={hint}>
+    <select value={value} onChange={event => onChange(event.target.value)} aria-invalid={!!error}>
+      {!options.some(([v]) => v === value) && <option value={value}>{value || 'Pick one'}</option>}
+      {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+    </select>
+  </Field>;
+}
+
+// ---- Service categories ----------------------------------------------------
+const websiteCategories = {
+  key: 'website-categories', site: 'website', table: 'web_divisions', label: 'Service categories', singular: 'category', titleKey: 'name',
+  groupHeader: 'Colour', priceHeader: 'Tab',
+  columns: ['slug', 'code', 'name', 'tab', 'hue', 'summary', 'notes', 'addons', 'third_party', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', code: '', name: '', tab: '', hue: 'cyan', summary: '', notes: [], addons: [], third_party: [], featured: false, status: 'draft', sort_order: 0 }),
+  validate: form => {
+    const errors = commonChecks(form, 'name');
+    if (!DIV_CODE_RE.test(form.code.trim())) errors.code = 'Use 2 to 5 capital letters, e.g. WEB.';
+    if (!form.summary.trim()) errors.summary = 'Add a one-line summary.';
+    return errors;
+  },
+  toPayload: form => ({
+    ...commonPayload(form, 'name'), code: form.code.trim(), tab: form.tab.trim() || form.name.trim().replace(/ Development$/, ''), hue: form.hue,
+    summary: form.summary.trim(), notes: form.notes, addons: form.addons, third_party: form.third_party,
+  }),
+  Form: ({ form, set, errors, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Category</h2>
+      <TitleSlug label="Category name" placeholder="e.g. Website Development" titleKey="name" prefix="/services/" {...{ form, errors, setTitle, setSlug }} />
+      <p className="adm-note">Changing the slug changes the link of every service in this category.</p>
+      <div className="adm-two">
+        <Field label="Code" error={errors.code} hint="Service codes start with it, e.g. WEB-01."><input value={form.code} onChange={event => set('code', event.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} maxLength={5} aria-invalid={!!errors.code} spellCheck={false} /></Field>
+        <Field label="Tab label" hint="Short name for tabs, e.g. Web Apps. Empty = the name without “Development”."><input value={form.tab} onChange={event => set('tab', event.target.value)} maxLength={40} /></Field>
+      </div>
+      <Segmented label="Colour" value={form.hue} onChange={value => set('hue', value)} options={Object.entries(HUE_LABEL)} />
+      <Field label="Summary" error={errors.summary} hint={`${form.summary.length}/200 · on the category card and page`}><textarea rows={2} value={form.summary} onChange={event => set('summary', event.target.value)} maxLength={200} aria-invalid={!!errors.summary} /></Field>
+    </section>
+    <section className="adm-card">
+      <h2>On every service page in this category</h2>
+      <LinesField label="Commercial notes" value={form.notes} onChange={value => set('notes', value)} placeholder={'Prices assume a clearly defined scope.'} />
+      <LinesField label="Optional add-ons" value={form.addons} onChange={value => set('addons', value)} placeholder={'Additional pages\nData migration'} hint="Names only, no prices. One per line." />
+      <LinesField label="Third-party and recurring costs" value={form.third_party} onChange={value => set('third_party', value)} placeholder={'Domain registration and renewal\nWebsite hosting'} />
+    </section>
+  </>,
+  Preview: ({ form }) => <div className="adm-preview-card">
+    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[form.hue] }}><b>{form.code || 'CODE'}</b><i>{form.tab || form.name || 'Category'}</i></div>
+    <div className="adm-preview-body"><small>Division · {form.code || '—'}</small><b>{form.name || 'Untitled category'}</b><p>{form.summary || 'Summary appears here.'}</p></div>
+  </div>,
+  row: {
+    thumb: row => ({ text: row.code, mono: true }),
+    sub: row => `${row.code} · /services/${row.slug}`,
+    group: row => HUE_LABEL[row.hue] || row.hue,
+    price: row => ({ kind: 'soon', label: row.tab || row.name }),
+  },
+  search: row => `${row.name} ${row.code} ${row.slug} ${row.tab} ${row.summary}`,
+  publicPath: row => `/services/${row.slug}`,
+};
+
+// ---- Services ----------------------------------------------------------------
+function nextWebCode(ctx, division) {
+  const prefix = webDivision(ctx, division)?.code || 'SRV';
+  const numbers = (ctx?.codes || []).filter(c => c.startsWith(`${prefix}-`)).map(c => Number.parseInt(c.split('-')[1], 10)).filter(Number.isFinite);
+  return `${prefix}-${String((numbers.length ? Math.max(...numbers) : 0) + 1).padStart(2, '0')}`;
+}
+
+function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, isNew }) {
+  const pickDivision = next => setForm(f => ({ ...f, division: next, code: isNew && (!f.code || f.code === nextWebCode(ctx, f.division)) ? nextWebCode(ctx, next) : f.code }));
+  return <>
+    <section className="adm-card">
+      <h2>Details</h2>
+      <TitleSlug label="Service name" placeholder="e.g. Landing Page Development" titleKey="name" prefix={`/services/${form.division || '…'}/`} {...{ form, errors, setTitle, setSlug }} />
+      <div className="adm-two">
+        <SelectField label="Category" value={form.division} error={errors.division} onChange={pickDivision}
+          options={(ctx.divisions || []).map(d => [d.slug, d.name])} hint="Add categories under Website → Service categories." />
+        <Field label="Code" error={errors.code} hint={`Shown on the card, e.g. ${nextWebCode(ctx, form.division)}.`}><input value={form.code} onChange={event => set('code', event.target.value.toUpperCase().replace(/\s+/g, ''))} aria-invalid={!!errors.code} spellCheck={false} /></Field>
+      </div>
+    </section>
+    <section className="adm-card">
+      <h2>Price</h2>
+      <div className="adm-two">
+        <Field label="Starting price (RM)" error={errors.price_from} hint="Shown as “From RM…”."><div className="adm-input-wrap adm-prefix"><b>RM</b><input type="number" inputMode="numeric" min="0" step="100" value={form.price_from ?? ''} onChange={event => set('price_from', event.target.value)} aria-invalid={!!errors.price_from} /></div></Field>
+        <Field label="Typical range up to (RM)" error={errors.price_to}><div className="adm-input-wrap adm-prefix"><b>RM</b><input type="number" inputMode="numeric" min="0" step="100" value={form.price_to ?? ''} onChange={event => set('price_to', event.target.value)} aria-invalid={!!errors.price_to} /></div></Field>
+      </div>
+      <Switch label="Open-ended range" hint={`Shows “${rm(form.price_from)} – ${rm(form.price_to)}${form.open_ended ? '+' : ''}”.`} checked={form.open_ended} onChange={value => set('open_ended', value)} />
+      <Field label="Pricing basis" hint="Empty = per project. e.g. “per integration” shows a badge on the card."><input value={form.basis} onChange={event => set('basis', event.target.value)} placeholder="per project" maxLength={60} /></Field>
+    </section>
+    <section className="adm-card">
+      <h2>Service page</h2>
+      <Field label="Typical starting scope" error={errors.scope} hint="On the card and at the top of the service page."><textarea rows={3} value={form.scope} onChange={event => set('scope', event.target.value)} aria-invalid={!!errors.scope} /></Field>
+      <Field label="Main cost factors" hint="One sentence, separated by commas: “Page count, forms, CMS and integrations.” The page turns it into a list."><textarea rows={3} value={form.factors} onChange={event => set('factors', event.target.value)} /></Field>
+    </section>
+  </>;
+}
+
+const websiteServices = {
+  key: 'website-services', site: 'website', table: 'web_services', label: 'Services', singular: 'service', titleKey: 'name',
+  groupHeader: 'Category', priceHeader: 'Price',
+  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'scope', 'factors', 'featured', 'status', 'sort_order'],
+  blank: ctx => {
+    const division = ctx?.divisions?.[0]?.slug || '';
+    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', scope: '', factors: '', featured: false, status: 'draft', sort_order: 0 };
+  },
+  loadContext: async () => {
+    const [divisions, codes] = await Promise.all([webDivisions(), supabase.from('web_services').select('code')]);
+    return { divisions, codes: (codes.data || []).map(s => s.code) };
+  },
+  validate: form => {
+    const errors = commonChecks(form, 'name');
+    if (!CODE_RE.test(form.code.trim())) errors.code = 'Use a code like WEB-11.';
+    if (!form.division) errors.division = 'Pick a category.';
+    if (form.price_from === '' || form.price_from === null || !(Number(form.price_from) >= 0)) errors.price_from = 'Enter the starting price.';
+    if (form.price_to !== '' && form.price_to !== null && Number(form.price_to) < Number(form.price_from)) errors.price_to = 'Must be at least the starting price.';
+    if (!form.scope.trim()) errors.scope = 'Add the starting scope.';
+    return errors;
+  },
+  toPayload: form => ({
+    ...commonPayload(form, 'name'), code: form.code.trim(), division: form.division,
+    price_from: int(form.price_from) || 0, price_to: Math.max(int(form.price_to) || 0, int(form.price_from) || 0),
+    open_ended: Boolean(form.open_ended), basis: form.basis.trim(), scope: form.scope.trim(), factors: form.factors.trim(),
+  }),
+  duplicate: (copy, ctx) => ({ ...copy, code: nextWebCode(ctx, copy.division) }),
+  Form: WebServiceForm,
+  Preview: ({ form, ctx }) => <div className="adm-preview-card">
+    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}><b>{form.code || 'CODE'}</b><i>{webDivision(ctx, form.division)?.tab || 'Category'}</i></div>
+    <div className="adm-preview-body"><b>{form.name || 'Untitled service'}</b><p>{form.scope || 'Starting scope appears here.'}</p></div>
+    <div className="adm-preview-foot"><span className="adm-price is-paid">From {rm(form.price_from)}</span><span className="adm-preview-btn">View details</span></div>
+  </div>,
+  row: {
+    thumb: row => ({ text: row.code, mono: true }),
+    sub: row => `${row.code} · /${row.slug}`,
+    group: (row, ctx) => webDivisionName(ctx, row.division),
+    price: row => ({ kind: 'paid', label: `From ${rm(row.price_from)}` }),
+  },
+  search: (row, ctx) => `${row.name} ${row.code} ${row.slug} ${webDivisionName(ctx, row.division)} ${row.scope}`,
+  publicPath: row => `/services/${row.division}/${row.slug}`,
+};
+
+// ---- Products ----------------------------------------------------------------
+const PRODUCT_STAGES = [['concept', 'Concept'], ['planning', 'Planning'], ['design', 'Design'], ['development', 'In Development'], ['internal-testing', 'Internal Testing'], ['beta', 'Beta'], ['live', 'Live'], ['maintenance', 'Maintenance'], ['paused', 'Paused'], ['retired', 'Retired']];
+const STAGE_LABEL = Object.fromEntries(PRODUCT_STAGES);
+const PRODUCT_GROUPS = ['Omni Apps', 'Personal Digital Experience', 'Business Operating Systems', 'Influence Discovery & Collaboration', 'Personal Identity & Self-Understanding'];
+const APP_CATEGORIES_WEB = ['Work & Organisation', 'Business Management', 'Creative Production', 'Technical & Data', 'Information & Operations', 'Intelligence Layer'];
+const SHOT_SIZE = { ratio: [2400, 1588], label: '≈3:2', size: [2400, 1588], note: 'A browser-framed screenshot of the live site.' };
+
+const websiteProducts = {
+  key: 'website-products', site: 'website', table: 'web_products', label: 'Products', singular: 'product', titleKey: 'name',
+  groupHeader: 'Group', priceHeader: 'Stage',
+  columns: ['slug', 'name', 'product_group', 'category', 'kind', 'positioning', 'stage', 'stage_confirmed', 'url', 'logo_url', 'shot_url', 'has_page', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', product_group: 'Omni Apps', category: 'Work & Organisation', kind: '', positioning: '', stage: 'concept', stage_confirmed: false, url: '', logo_url: '', shot_url: '', has_page: false, featured: false, status: 'draft', sort_order: 0 }),
+  loadContext: async () => ({
+    groups: await distinct('web_products', 'product_group', PRODUCT_GROUPS),
+    categories: await distinct('web_products', 'category', APP_CATEGORIES_WEB),
+  }),
+  validate: form => {
+    const errors = commonChecks(form, 'name');
+    if (!form.positioning.trim()) errors.positioning = 'Add one line on what it is for.';
+    if (form.url?.trim() && !isHttpUrl(form.url)) errors.url = 'Start the link with https://';
+    return errors;
+  },
+  toPayload: form => ({
+    ...commonPayload(form, 'name'), product_group: form.product_group.trim() || 'Omni Apps',
+    category: form.product_group === 'Omni Apps' ? form.category.trim() : '', kind: form.kind.trim(), positioning: form.positioning.trim(),
+    stage: form.stage, stage_confirmed: Boolean(form.stage_confirmed), url: nil(form.url), logo_url: nil(form.logo_url), shot_url: nil(form.shot_url), has_page: Boolean(form.has_page),
+  }),
+  Form: ({ form, set, errors, ctx, setTitle, setSlug }) => {
+    const isApp = form.product_group === 'Omni Apps';
+    return <>
+      <section className="adm-card">
+        <h2>Details</h2>
+        <TitleSlug label="Product name" placeholder="e.g. Omni Docs" titleKey="name" prefix="/products/" {...{ form, errors, setTitle, setSlug }} />
+        <div className="adm-two">
+          <CreatableSelect label="Group" value={form.product_group} options={asOptions([...new Set([...(ctx.groups || PRODUCT_GROUPS), form.product_group].filter(Boolean))])} onChange={value => set('product_group', value)} onCreate={keepNew} hint="“Omni Apps”, or a platform group." />
+          {isApp && <CreatableSelect label="App category" value={form.category} options={asOptions([...new Set([...(ctx.categories || APP_CATEGORIES_WEB), form.category].filter(Boolean))])} onChange={value => set('category', value)} onCreate={keepNew} hint="A filter on the Products page." />}
+        </div>
+        <Field label="Product type" hint="e.g. Business Operating System, Document Creation & Management."><input value={form.kind} onChange={event => set('kind', event.target.value)} maxLength={120} /></Field>
+        <Field label="Positioning" error={errors.positioning} hint={`${form.positioning.length}/220 · on the card and the product page`}><textarea rows={2} value={form.positioning} onChange={event => set('positioning', event.target.value)} maxLength={220} aria-invalid={!!errors.positioning} /></Field>
+      </section>
+      <section className="adm-card">
+        <h2>Stage and page</h2>
+        <SelectField label="Stage" value={form.stage} options={PRODUCT_STAGES} onChange={value => set('stage', value)} />
+        <Switch label="Stage confirmed" hint="Leave off until the stage is checked. A note for you; the site shows the stage either way." checked={form.stage_confirmed} onChange={value => set('stage_confirmed', value)} />
+        <Switch label="Own product page" hint={`On: /products/${form.slug || 'slug'}. Off: a card on /products only.`} checked={form.has_page} onChange={value => set('has_page', value)} />
+        <Field label="Website" error={errors.url} hint="Optional. The live product site."><input type="url" value={form.url || ''} onChange={event => set('url', event.target.value)} placeholder="https://" aria-invalid={!!errors.url} /></Field>
+      </section>
+      <section className="adm-card">
+        <h2>Images</h2>
+        <UploadField label="Logo" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`website/products/${form.slug}`} size={IMAGE_SIZES.logo} />
+        {!isApp && <UploadField label="Screenshot" bucket="covers" value={form.shot_url} onChange={value => set('shot_url', value)} folder={`website/products/${form.slug}`} size={SHOT_SIZE} />}
+      </section>
+    </>;
+  },
+  Preview: ({ form }) => <div className="adm-preview-card adm-preview-app">
+    <div className="adm-preview-app-top"><span className="adm-preview-logo">{form.logo_url ? <SiteImg src={form.logo_url} alt="" /> : (form.name || 'A').slice(0, 1)}</span><i>{STAGE_LABEL[form.stage]}</i></div>
+    <div className="adm-preview-body"><small>{form.product_group === 'Omni Apps' ? form.category : form.product_group}</small><b>{form.name || 'Untitled product'}</b><p>{form.positioning || 'Positioning appears here.'}</p></div>
+    <div className="adm-preview-foot"><span className="adm-preview-btn">{form.has_page ? 'View product' : 'Card only'}</span></div>
+  </div>,
+  row: {
+    thumb: row => ({ img: row.logo_url, text: row.name, contain: true }),
+    sub: row => (row.has_page ? `/products/${row.slug}` : 'Card only'),
+    group: row => (row.product_group === 'Omni Apps' ? `Omni Apps · ${row.category}` : row.product_group),
+    price: row => ({ kind: row.stage === 'live' ? 'free' : 'soon', label: STAGE_LABEL[row.stage] || row.stage }),
+  },
+  search: row => `${row.name} ${row.slug} ${row.product_group} ${row.category} ${row.kind} ${row.positioning}`,
+  publicPath: row => (row.has_page ? `/products/${row.slug}` : '/products'),
+};
+
+// ---- Portfolio -----------------------------------------------------------------
+const LINK_CONFIG = { itemsLabel: 'Links', add: 'Add link', fields: [['href', 'URL', 'https://voyagemy.com'], ['label', 'Label', 'voyagemy.com']] };
+
+// Records an uploaded image's size, which the site needs to lay it out without a jump.
+function ImageSize({ url, onSize }) {
+  useEffect(() => {
+    if (!url) return undefined;
+    let active = true;
+    const img = new Image();
+    img.onload = () => { if (active) onSize(img.naturalWidth, img.naturalHeight); };
+    img.src = siteAsset('website', url);
+    return () => { active = false; };
+  }, [url]);
+  return null;
+}
+
+const websitePortfolio = {
+  key: 'website-portfolio', site: 'website', table: 'web_projects', label: 'Portfolio', singular: 'project', titleKey: 'name',
+  groupHeader: 'Kind', priceHeader: 'Category',
+  columns: ['slug', 'name', 'kind', 'client', 'division', 'summary', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'featured', 'status', 'sort_order'],
+  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', summary: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ links: Array.isArray(row?.links) ? row.links : [] }),
+  loadContext: async () => ({ divisions: await webDivisions() }),
+  validate: form => {
+    const errors = commonChecks(form, 'name');
+    if (!form.division) errors.division = 'Pick a category.';
+    if (!form.summary.trim()) errors.summary = 'Add a summary.';
+    if (form.links.some(l => l.href?.trim() && !isHttpUrl(l.href))) errors.links = 'Start every link with https://';
+    return errors;
+  },
+  toPayload: form => ({
+    ...commonPayload(form, 'name'), kind: form.kind, client: form.kind === 'client' ? form.client.trim() : '', division: form.division,
+    summary: form.summary.trim(), highlights: form.highlights, stack: form.stack,
+    links: form.links.map(l => ({ href: String(l.href || '').trim(), label: String(l.label || '').trim() || String(l.href || '').replace(/^https?:\/\//, '') })).filter(l => l.href),
+    image_url: nil(form.image_url), image_alt: form.image_url ? form.image_alt.trim() : '',
+    image_width: form.image_url ? int(form.image_width) : null, image_height: form.image_url ? int(form.image_height) : null,
+  }),
+  Form: ({ form, set, setForm, errors, ctx, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Details</h2>
+      <TitleSlug label="Project name" placeholder="e.g. Voyage System" titleKey="name" prefix="/portfolio/" {...{ form, errors, setTitle, setSlug }} />
+      <Segmented label="Kind" value={form.kind} onChange={value => set('kind', value)} options={[['client', 'Client project'], ['omni', 'In-house']]} />
+      <div className="adm-two">
+        {form.kind === 'client' && <Field label="Client" hint="Registered name, shown on the card."><input value={form.client} onChange={event => set('client', event.target.value)} placeholder="e.g. Voyage Logistic (M) Sdn Bhd" /></Field>}
+        <SelectField label="Category" value={form.division} error={errors.division} onChange={value => set('division', value)} options={(ctx.divisions || []).map(d => [d.slug, d.name])} />
+      </div>
+      <Field label="Summary" error={errors.summary} hint="On the card and at the top of the project page."><textarea rows={4} value={form.summary} onChange={event => set('summary', event.target.value)} aria-invalid={!!errors.summary} /></Field>
+      <p className="adm-note">Never add a metric, client quote or outcome the client has not approved in writing.</p>
+    </section>
+    <section className="adm-card">
+      <h2>Project page</h2>
+      <LinesField label="What was built" value={form.highlights} onChange={value => set('highlights', value)} placeholder={'Booking & Freight Tracking: MAWB/HAWB logging…\nInvoicing Engine: …'} />
+      <TagInput label="Stack" value={form.stack} onChange={value => set('stack', value)} placeholder="e.g. Next.js" />
+      {errors.links && <p className="adm-error" role="alert">{errors.links}</p>}
+      <ItemsField config={LINK_CONFIG} value={form.links} onChange={value => set('links', value)} />
+    </section>
+    <section className="adm-card">
+      <h2>Image</h2>
+      <UploadField label="Project image" bucket="covers" value={form.image_url} onChange={value => set('image_url', value)} folder={`website/portfolio/${form.slug}`} size={IMAGE_SIZES.wideCover} />
+      <ImageSize url={form.image_url} onSize={(w, h) => setForm(f => (f.image_width === w && f.image_height === h ? f : { ...f, image_width: w, image_height: h }))} />
+      {form.image_url && <Field label="Image description" hint="What the image shows, for screen readers and Google."><input value={form.image_alt} onChange={event => set('image_alt', event.target.value)} maxLength={200} /></Field>}
+      {!form.image_url && <p className="adm-note">No image? The page shows a cover in the category's colour instead.</p>}
+    </section>
+  </>,
+  Preview: ({ form, ctx }) => <div className="adm-preview-card">
+    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}>{form.image_url ? <SiteImg src={form.image_url} alt="" /> : <b>{(form.name || 'Project').replace(/^Nhako /, '')}</b>}<i>{form.kind === 'client' ? 'Client project' : 'In-house'}</i></div>
+    <div className="adm-preview-body"><small>{form.kind === 'client' && form.client ? form.client : webDivision(ctx, form.division)?.tab}</small><b>{form.name || 'Untitled project'}</b><p>{form.summary || 'Summary appears here.'}</p></div>
+    <div className="adm-preview-foot"><span className="adm-preview-btn">View project</span></div>
+  </div>,
+  row: {
+    thumb: row => (row.image_url ? { img: row.image_url } : { text: row.name }),
+    sub: row => `/portfolio/${row.slug}${row.client ? ` · ${row.client}` : ''}`,
+    group: row => (row.kind === 'client' ? 'Client project' : 'In-house'),
+    price: (row, ctx) => ({ kind: 'soon', label: webDivision(ctx, row.division)?.tab || row.division }),
+  },
+  search: row => `${row.name} ${row.slug} ${row.client} ${row.summary} ${(row.stack || []).join(' ')}`,
+  publicPath: row => `/portfolio/${row.slug}`,
+};
+
+// ---- About page ----------------------------------------------------------------
+const WEB_ABOUT = {
+  hero: { label: 'Hero', anchor: '', hint: 'The top of the page: the big title and the intro paragraph.', body: 'Intro paragraph', eyebrow: false },
+  'what-we-do': { label: 'What we do', anchor: 'what', hint: 'Cards that link to the main parts of the site.', body: null, eyebrow: true,
+    config: { itemsLabel: 'Cards', add: 'Add card', max: 6, fields: [['meta', 'Tab label', 'Services'], ['title', 'Title', 'We build for clients'], ['href', 'Link', '/services'], ['text', 'Text', '', true]] } },
+  principles: { label: 'Principles', anchor: 'how', hint: 'How we work: numbered principles.', body: 'Intro', eyebrow: true,
+    config: { itemsLabel: 'Principles', add: 'Add principle', max: 8, fields: [['title', 'Title', 'Structure first'], ['text', 'Text', '', true]] } },
+  team: { label: 'Team intro', anchor: 'team', hint: 'The heading above the team. The people are under Website → Team.', body: 'Intro', eyebrow: true },
+};
+const cleanWebItems = (slug, items) => {
+  const keys = WEB_ABOUT[slug]?.config?.fields.map(([key]) => key) || [];
+  return keys.length ? items.map(item => Object.fromEntries(keys.map(key => [key, String(item[key] || '').trim()]).filter(([, v]) => v))).filter(item => item.title) : [];
+};
+
+const websiteAbout = {
+  key: 'website-about', site: 'website', table: 'web_about', label: 'About page', singular: 'section', titleKey: 'title',
+  groupHeader: 'Section', priceHeader: 'Items',
+  columns: ['slug', 'eyebrow', 'title', 'body', 'items', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: 'hero', eyebrow: '', title: '', body: '', items: [], featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ items: Array.isArray(row?.items) ? row.items : [] }),
+  validate: form => {
+    const errors = {};
+    if (!form.title.trim()) errors.title = 'Add a title.';
+    if (WEB_ABOUT[form.slug]?.config && !cleanWebItems(form.slug, form.items).length) errors.items = 'Add at least one item.';
+    return errors;
+  },
+  toPayload: form => ({
+    slug: form.slug, eyebrow: WEB_ABOUT[form.slug]?.eyebrow ? form.eyebrow.trim() : '', title: form.title.trim(),
+    body: WEB_ABOUT[form.slug]?.body ? form.body.trim() : '', items: cleanWebItems(form.slug, form.items),
+    featured: false, status: form.status, sort_order: int(form.sort_order) || 0,
+  }),
+  Form: ({ form, set, errors, isNew }) => {
+    const section = WEB_ABOUT[form.slug] || WEB_ABOUT.hero;
+    return <>
+      <section className="adm-card">
+        <h2>{isNew ? 'Section' : section.label}</h2>
+        {isNew && <Segmented label="Part of the page" value={form.slug} onChange={value => set('slug', value)} options={Object.entries(WEB_ABOUT).map(([value, s]) => [value, s.label])} />}
+        {errors.slug && <p className="adm-error" role="alert">{errors.slug}</p>}
+        <p className="adm-note">{section.hint}</p>
+        {section.eyebrow && <Field label="Small label" hint="Shown above the title."><input value={form.eyebrow} onChange={event => set('eyebrow', event.target.value)} maxLength={40} /></Field>}
+        <Field label="Title" error={errors.title} hint="Wrap words in *asterisks* for the italic accent."><input value={form.title} onChange={event => set('title', event.target.value)} maxLength={200} aria-invalid={!!errors.title} /></Field>
+        {section.body && <Field label={section.body}><textarea rows={4} value={form.body} onChange={event => set('body', event.target.value)} /></Field>}
+      </section>
+      {section.config && <section className="adm-card">
+        <h2>{section.config.itemsLabel}</h2>
+        {errors.items && <p className="adm-error" role="alert">{errors.items}</p>}
+        <ItemsField config={section.config} value={form.items} onChange={value => set('items', value)} />
+      </section>}
+    </>;
+  },
+  Preview: ({ form }) => <div className="adm-preview-card">
+    <div className="adm-preview-body"><small>{form.eyebrow || WEB_ABOUT[form.slug]?.label}</small><b>{(form.title || 'Untitled section').replace(/\*/g, '')}</b><p>{form.body.split(/\n\s*\n/)[0] || `${cleanWebItems(form.slug, form.items).length} items`}</p></div>
+  </div>,
+  row: {
+    thumb: row => ({ text: WEB_ABOUT[row.slug]?.label || row.slug }),
+    sub: row => `/about${WEB_ABOUT[row.slug]?.anchor ? `#${WEB_ABOUT[row.slug].anchor}` : ''}`,
+    group: row => WEB_ABOUT[row.slug]?.label || row.slug,
+    price: row => ({ kind: 'soon', label: WEB_ABOUT[row.slug]?.config ? String((row.items || []).length) : '—' }),
+  },
+  search: row => `${row.title} ${row.slug} ${row.eyebrow} ${row.body}`,
+  publicPath: row => `/about${WEB_ABOUT[row.slug]?.anchor ? `#${WEB_ABOUT[row.slug].anchor}` : ''}`,
+};
+
+// ---- Team ----------------------------------------------------------------------
+const teamInitials = name => name.trim().split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+
+const websiteTeam = {
+  key: 'website-team', site: 'website', table: 'web_team', label: 'Team', singular: 'person', titleKey: 'name',
+  groupHeader: 'Role', priceHeader: '',
+  columns: ['slug', 'name', 'initials', 'role', 'bio', 'photo_url', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', initials: '', role: '', bio: '', photo_url: '', featured: false, status: 'draft', sort_order: 0 }),
+  validate: form => {
+    const errors = commonChecks(form, 'name');
+    if (!form.role.trim()) errors.role = 'Add the role.';
+    return errors;
+  },
+  toPayload: form => ({ ...commonPayload(form, 'name'), initials: (form.initials.trim() || teamInitials(form.name)).slice(0, 3), role: form.role.trim(), bio: form.bio.trim(), photo_url: nil(form.photo_url) }),
+  Form: ({ form, set, errors, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Person</h2>
+      <TitleSlug label="Name" placeholder="e.g. Hakim Zamri" titleKey="name" prefix="/about#team · " {...{ form, errors, setTitle, setSlug }} />
+      <p className="adm-note">Public short name only. Never a full legal name, IC number or anything personal.</p>
+      <div className="adm-two">
+        <Field label="Role" error={errors.role}><input value={form.role} onChange={event => set('role', event.target.value)} placeholder="e.g. Backend Developer" maxLength={80} aria-invalid={!!errors.role} /></Field>
+        <Field label="Initials" hint={`Shown when there is no photo. Empty = ${teamInitials(form.name) || 'from the name'}.`}><input value={form.initials} onChange={event => set('initials', event.target.value.toUpperCase())} maxLength={3} /></Field>
+      </div>
+      <Field label="Bio" hint={`${form.bio.length}/400`}><textarea rows={4} value={form.bio} onChange={event => set('bio', event.target.value)} maxLength={400} /></Field>
+    </section>
+    <section className="adm-card">
+      <h2>Photo</h2>
+      <UploadField label="Photo (optional)" kind="logo" bucket="covers" value={form.photo_url} onChange={value => set('photo_url', value)} folder={`website/team/${form.slug}`} size={IMAGE_SIZES.logo} />
+    </section>
+  </>,
+  Preview: ({ form }) => <div className="adm-preview-card adm-preview-app">
+    <div className="adm-preview-app-top"><span className="adm-preview-logo">{form.photo_url ? <SiteImg src={form.photo_url} alt="" /> : (form.initials || teamInitials(form.name) || '?')}</span></div>
+    <div className="adm-preview-body"><small>{form.role || 'Role'}</small><b>{form.name || 'Name'}</b><p>{form.bio || 'Bio appears here.'}</p></div>
+  </div>,
+  row: {
+    thumb: row => (row.photo_url ? { img: row.photo_url } : { text: row.initials || row.name, mono: true }),
+    sub: row => row.role,
+    group: row => row.role,
+    price: () => ({ kind: 'soon', label: 'Team' }),
+  },
+  search: row => `${row.name} ${row.role} ${row.bio}`,
+  publicPath: () => '/about#team',
+};
+
 export const GROUPS = [
+  { key: 'website', label: 'Website', entities: ['website-services', 'website-categories', 'website-products', 'website-portfolio', 'website-about', 'website-team'] },
   { key: 'hub', label: 'Hub', entities: ['resources', 'courses', 'apps', 'services'] },
   { key: 'portfolio', label: 'Portfolio', entities: ['projects', 'experiences', 'skills', 'achievements', 'about', 'resumes', 'updates'] },
 ];
 
-export const ENTITIES = { resources, courses, apps, services, projects, experiences, skills, achievements, about, resumes, updates };
+export const ENTITIES = {
+  'website-services': websiteServices, 'website-categories': websiteCategories, 'website-products': websiteProducts,
+  'website-portfolio': websitePortfolio, 'website-about': websiteAbout, 'website-team': websiteTeam,
+  resources, courses, apps, services, projects, experiences, skills, achievements, about, resumes, updates };
 
 /** What a project row's page is still missing (empty when the page is complete). Used by the dashboard. */
 export const projectPageGaps = row => detailGaps(readDetails(row.details));

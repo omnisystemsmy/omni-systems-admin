@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import AdminApp from './admin/AdminApp.jsx';
 import { listenForInstall } from './admin/install.jsx';
 import './styles/site.css';
+import './styles/omni.css';
 
 // Installable app: catch the install prompt early, and register the service worker (public/sw.js) on the live site only.
 listenForInstall();

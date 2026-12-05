@@ -16,7 +16,7 @@ const Newsletter = React.lazy(() => import('./blog/Newsletter')); // /blog/newsl
 import { CommandPalette, NAV, Notifications } from './chrome';
 import { SEO_BLANK, seoColumns, seoPayload, itemScore, SeoCard, ContentCard, FaqCard } from './ItemSeo.jsx';
 import { ScoreBadge } from './SeoUi';
-import { requestHubRebuild } from './deploy';
+import { requestRebuild } from './deploy';
 import { InstallButton } from './install.jsx';
 import './admin.css';
 
@@ -31,8 +31,9 @@ const SEO_HAS_CONTENT = entity => seoColumns(entity.seo).includes('content');
 const columnsOf = entity => (entity.seo ? [...entity.columns, ...seoColumns(entity.seo)] : entity.columns);
 const blankOf = (entity, ctx) => (entity.seo ? { ...SEO_BLANK, ...entity.blank(ctx) } : entity.blank(ctx));
 const payloadOf = (entity, form) => (entity.seo ? { ...entity.toPayload(form), ...seoPayload(entity.seo, form) } : entity.toPayload(form));
-// The hub prerenders its pages at build time, so a change to a live item asks for a rebuild.
-const affectsHub = (entity, ...rows) => entity.site === 'hub' && rows.some(r => r?.status === 'published');
+// The hub and the website are built from the database, so a change to a live item asks for a rebuild.
+const REBUILT = new Set(['hub', 'website']);
+const affectsSite = (entity, ...rows) => REBUILT.has(entity.site) && rows.some(r => r?.status === 'published');
 
 function useAdminPath() {
   const [path, setPath] = useState(() => window.location.pathname.replace(/\/$/, ''));
@@ -84,7 +85,7 @@ function useAdminSession() {
   return state;
 }
 
-function Brand() { return <><img src="/logo.png" alt="" /><span>yusufaimxn <b>/ admin</b></span></>; }
+function Brand() { return <><img src="/logo.png" alt="" /><span>Omni Systems <b>/ admin</b></span></>; }
 
 function LoginView() {
   const [email, setEmail] = useState('');
@@ -297,7 +298,7 @@ function ListView({ entity }) {
     setBusy(false);
     if (deleteError) { toast(friendlyError(deleteError), 'error'); return; }
     toast(`Deleted “${title(pendingDelete)}”.`);
-    if (affectsHub(entity, pendingDelete)) requestHubRebuild();
+    if (affectsSite(entity, pendingDelete)) requestRebuild(entity.site);
     setPendingDelete(null);
     reload();
   };
@@ -416,7 +417,7 @@ function EditView({ entity, id }) {
     initialRef.current = JSON.stringify(next);
     leaveGuard = null;
     toast(data.status === 'published' ? `Saved and live on the ${SITES[entity.site].label.toLowerCase()}.` : 'Saved as draft.');
-    if (affectsHub(entity, row, data)) requestHubRebuild();
+    if (affectsSite(entity, row, data)) requestRebuild(entity.site);
     if (isNew) navigate(`/${entity.key}/${data.id}`, { replace: true });
   };
 
@@ -435,7 +436,7 @@ function EditView({ entity, id }) {
     if (error) { toast(friendlyError(error), 'error'); return; }
     leaveGuard = null;
     toast(`Deleted “${row[titleKey]}”.`);
-    if (affectsHub(entity, row)) requestHubRebuild();
+    if (affectsSite(entity, row)) requestRebuild(entity.site);
     navigate(`/${entity.key}`, { replace: true });
   };
 
@@ -493,7 +494,7 @@ export default function AdminApp() {
   const auth = useAdminSession();
 
   useEffect(() => {
-    document.title = 'Admin | Yusuf Aiman';
+    document.title = 'Admin | Omni Systems';
     let robots = document.querySelector('meta[name="robots"]');
     if (!robots) { robots = document.createElement('meta'); robots.name = 'robots'; document.head.appendChild(robots); }
     robots.content = 'noindex, nofollow';

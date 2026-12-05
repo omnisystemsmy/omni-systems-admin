@@ -8,7 +8,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { env, json, cors, requireAdmin, serviceClient } from '../_shared/util.ts';
 
 const COOLDOWN_MS = 60_000;
-const HOOKS: Record<string, string> = { hub: 'HUB_DEPLOY_HOOK' };
+const HOOKS: Record<string, string> = { hub: 'HUB_DEPLOY_HOOK', website: 'WEBSITE_DEPLOY_HOOK' };
 
 type Row = { site: string; requested_at: string | null; triggered_at: string | null };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -49,7 +49,7 @@ Deno.serve(async req => {
   try { site = String((await req.json())?.site || 'hub'); } catch { /* default */ }
   if (!HOOKS[site]) return json(req, { ok: false, error: 'Unknown site.' }, 400);
   const hook = env(HOOKS[site]);
-  if (!/^https:\/\/api\.vercel\.com\//.test(hook)) return json(req, { ok: true, status: 'off', note: `Set the secret ${HOOKS[site]} to the hub's Vercel Deploy Hook URL.` });
+  if (!/^https:\/\/api\.vercel\.com\//.test(hook)) return json(req, { ok: true, status: 'off', note: `Set the secret ${HOOKS[site]} to the site's Vercel Deploy Hook URL.` });
 
   try {
     const requested = new Date().toISOString();

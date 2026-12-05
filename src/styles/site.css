@@ -1,25 +1,37 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@1,400;1,500&display=swap');
 
 /* =========================================================
-   Yusuf Aiman Hub — Monochrome design system
-   Black & white only. Every colour comes from these tokens;
-   dark mode swaps the token values and nothing else.
+   Omni Systems Admin: the Omni design system (2026-12-05)
+   Same tokens as the public site (omnisystems.my): warm
+   off-white canvas, white paper cards, near-black ink, and the
+   logo's four colours (cyan, blue, yellow, red) as small,
+   balanced accents only. Dark mode swaps the values.
    ========================================================= */
 :root {
-  --bg:#ffffff;
-  --bg-subtle:#fafafa;
+  --bg:#f8f8f7;
+  --bg-subtle:#f8f8f7;
   --surface:#ffffff;
-  --muted-bg:#f4f4f4;
-  --line:#e8e8e8;
-  --line-strong:#cfcfcf;
-  --fg:#0a0a0a;
-  --fg-2:#4a4a4a;
-  --fg-3:#6e6e6e;
-  --inv-bg:#0a0a0a;
+  --muted-bg:#f1f2f3;
+  --line:#e6e7e8;
+  --line-strong:#cfd1d4;
+  --fg:#161618;
+  --fg-2:#4b4b4b;
+  --fg-3:#6a6d71;
+  --inv-bg:#161618;
   --inv-fg:#ffffff;
-  --inv-fg-2:#a8a8a8;
-  --overlay:rgba(10,10,10,.55);
-  --shadow-pop:0 1px 2px rgba(0,0,0,.04),0 12px 32px rgba(0,0,0,.08);
+  --inv-fg-2:#a8aaae;
+  --overlay:rgba(8,24,28,.5);
+  --shadow-card:0 1px 2px rgba(8,24,28,.04);
+  --shadow-pop:0 1px 2px rgba(8,24,28,.04),0 18px 40px -20px rgba(8,24,28,.28);
+
+  /* The logo's four colours. Accents only: dots, hairlines, chart series. */
+  --omni-cyan:#1fc6c1;
+  --omni-blue:#38b6ff;
+  --omni-yellow:#edc936;
+  --omni-red:#f16161;
+  --cyan-ink:#0a7773;
+  --cyan-soft:#e3f7f6;
+  --orb:.22;
 
   --font-sans:'Inter',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
   --font-serif:'Playfair Display',Georgia,serif;
@@ -30,26 +42,31 @@
   --r-sm:8px;
   --r-md:12px;
   --r-lg:16px;
+  --r-xl:24px;
   --r-pill:999px;
   --ease:cubic-bezier(.2,.7,.2,1);
   --t-fast:.15s;
   --t-med:.25s;
 }
 :root[data-theme='dark'] {
-  --bg:#0a0a0a;
-  --bg-subtle:#0e0e0e;
-  --surface:#111111;
-  --muted-bg:#1a1a1a;
-  --line:#242424;
-  --line-strong:#3a3a3a;
-  --fg:#fafafa;
-  --fg-2:#c4c4c4;
-  --fg-3:#959595;
-  --inv-bg:#fafafa;
-  --inv-fg:#0a0a0a;
-  --inv-fg-2:#555555;
-  --overlay:rgba(0,0,0,.7);
-  --shadow-pop:0 1px 2px rgba(0,0,0,.4),0 16px 40px rgba(0,0,0,.5);
+  --bg:#0a0a0b;
+  --bg-subtle:#0a0a0b;
+  --surface:#141416;
+  --muted-bg:#1e1e21;
+  --line:#26272a;
+  --line-strong:#3a3b3f;
+  --fg:#f0f0f1;
+  --fg-2:#b8babe;
+  --fg-3:#8a8d92;
+  --inv-bg:#f0f0f1;
+  --inv-fg:#0a0a0b;
+  --inv-fg-2:#55575c;
+  --overlay:rgba(0,0,0,.66);
+  --shadow-card:0 1px 2px rgba(0,0,0,.4);
+  --shadow-pop:0 1px 2px rgba(0,0,0,.4),0 18px 44px -18px rgba(0,0,0,.7);
+  --cyan-ink:#6eddda;
+  --cyan-soft:#123434;
+  --orb:.3;
   color-scheme:dark;
 }
 

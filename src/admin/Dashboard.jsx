@@ -1,7 +1,8 @@
-// Dashboard: real visitor analytics for both sites plus the state of the content.
-// Numbers come from Supabase: dashboard_stats(days) counts site_events (recorded by the hub's src/lib/track.js and the
-// portfolio's /api/track) in the database; content counts come from the content tables. Nothing here is sample data.
-// Charts use the text inks only (portfolio = ink, hub = grey), so they stay correct in light and dark mode.
+// Dashboard: real visitor analytics for the Omni Systems website plus the state of the content.
+// Numbers come from Supabase: dashboard_stats(days) counts site_events (recorded by the website's app/api/track, see
+// lib/track.ts there) in the database; content counts come from the content tables. Nothing here is sample data.
+// The traffic chart stacks one series per site that had views (website = ink, then the logo cyan and blue), so it
+// stays correct in light and dark mode. Hub and portfolio only show up if they still send events.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from '../ui/shared';
@@ -20,7 +21,11 @@ const EVENT_ICON = {
   resume_download: 'file', contact_submit: 'mail', outbound_click: 'link',
   article_read: 'check', newsletter_signup: 'mail',
 };
-const SITE_LABEL = { hub: 'Hub', portfolio: 'Portfolio' };
+const SITE_LABEL = { website: 'Website', hub: 'Hub', portfolio: 'Portfolio' };
+// Chart order, bottom of the stack first.
+const SERIES = ['website', 'portfolio', 'hub'];
+const seriesIn = daily => { const live = SERIES.filter(key => daily.some(d => Number(d[key] || 0) > 0)); return live.length ? live : ['website']; };
+const dayTotal = (d, keys) => keys.reduce((sum, key) => sum + Number(d[key] || 0), 0);
 
 export const nf = new Intl.NumberFormat('en-MY');
 export const compact = n => (n >= 10000 ? new Intl.NumberFormat('en-MY', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : nf.format(n));
@@ -78,12 +83,13 @@ function counters(stats) {
   const pair = keys => ({ now: sum('current', keys), before: sum('previous', keys) });
   return {
     visitors: { now: Number(stats?.totals?.visitors_all || 0), before: Number(stats?.totals?.visitors_all_previous || 0) },
-    views: pair(['hub:page_view', 'portfolio:page_view']),
-    hubViews: pair(['hub:page_view']), portfolioViews: pair(['portfolio:page_view']),
+    views: pair(SERIES.map(site => `${site}:page_view`)),
+    siteViews: Object.fromEntries(SERIES.map(site => [site, pair([`${site}:page_view`])])),
     downloads: pair(['hub:download', 'portfolio:resume_download']),
-    resume: pair(['portfolio:resume_download']),
-    leads: pair(['hub:enquiry_click', 'portfolio:contact_submit']),
-    clicks: pair(['hub:buy_click', 'hub:app_open', 'portfolio:outbound_click']),
+    whatsapp: pair(['website:enquiry_click']),
+    forms: pair(['website:contact_submit']),
+    leads: pair(['website:enquiry_click', 'website:contact_submit', 'hub:enquiry_click', 'portfolio:contact_submit']),
+    clicks: pair(['website:outbound_click', 'hub:buy_click', 'hub:app_open', 'portfolio:outbound_click']),
   };
 }
 
@@ -142,13 +148,13 @@ function columnPath(x, y, w, h, round) {
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
-// Page views per day, stacked: portfolio (ink) at the base, hub (grey) on top, a 2px surface gap between.
-function TrafficChart({ daily }) {
+// Page views per day, stacked by site in SERIES order (first = ink at the base), a 2px surface gap between.
+function TrafficChart({ daily, keys }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
   const height = 270; const left = 34; const right = 4; const top = 12; const bottom = 26;
   const plotW = Math.max(0, width - left - right); const plotH = height - top - bottom;
-  const max = Math.max(0, ...daily.map(d => d.hub + d.portfolio));
+  const max = Math.max(0, ...daily.map(d => dayTotal(d, keys)));
   const { top: yTop, step } = axis(max);
   const slot = daily.length ? plotW / daily.length : 0;
   const barW = Math.max(2, Math.min(24, slot - 3));
@@ -166,20 +172,24 @@ function TrafficChart({ daily }) {
 
   return <div className="dash-chart" ref={ref}>
     {width > 0 && <svg width={width} height={height} role="img" tabIndex={0} onKeyDown={onKey} onBlur={() => setActive(null)} onMouseLeave={() => setActive(null)}
-      aria-label={`Page views per day, portfolio and hub. Highest ${nf.format(max)} in a day. Use the arrow keys to read each day.`}>
+      aria-label={`Page views per day, ${keys.map(k => SITE_LABEL[k].toLowerCase()).join(' and ')}. Highest ${nf.format(max)} in a day. Use the arrow keys to read each day.`}>
       {ticks.map(v => <g key={v}>
         <line x1={left} x2={width - right} y1={y(v)} y2={y(v)} className={v === 0 ? 'dash-baseline' : 'dash-grid'} />
         <text x={left - 8} y={y(v)} dy="0.32em" textAnchor="end" className="dash-tick">{compact(v)}</text>
       </g>)}
       {daily.map((d, i) => {
         const x = left + i * slot + (slot - barW) / 2;
-        const base = y(0); const pTop = y(d.portfolio); const hTop = y(d.portfolio + d.hub);
-        const gap = d.portfolio > 0 && d.hub > 0 ? 2 : 0;
         const dim = active !== null && active !== i ? 'is-dim' : '';
+        const present = keys.filter(k => Number(d[k] || 0) > 0);
+        let below = 0;
+        const bars = present.map((k, n) => {
+          const value = Number(d[k]); const bottomY = y(below) - (n > 0 ? 2 : 0); const topY = y(below + value);
+          below += value;
+          return <path key={k} d={columnPath(x, topY, barW, Math.max(1, bottomY - topY), n === present.length - 1)} className={`dash-bar is-s${keys.indexOf(k)} ${dim}`} />;
+        });
         return <g key={d.day}>
           {active === i && <rect x={left + i * slot} y={top} width={slot} height={plotH} className="dash-hover" />}
-          {d.portfolio > 0 && <path d={columnPath(x, pTop, barW, base - pTop, d.hub === 0)} className={`dash-bar is-portfolio ${dim}`} />}
-          {d.hub > 0 && <path d={columnPath(x, hTop, barW, Math.max(1, pTop - hTop - gap), true)} className={`dash-bar is-hub ${dim}`} />}
+          {bars}
           {i % every === 0 && <text x={left + i * slot + slot / 2} y={height - 6} textAnchor="middle" className="dash-tick">{shortDate(d.day)}</text>}
           <rect x={left + i * slot} y={top} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setActive(i)} />
         </g>;
@@ -187,9 +197,8 @@ function TrafficChart({ daily }) {
     </svg>}
     {current && <div className="dash-tip" role="status" style={{ left: Math.min(Math.max(left + active * slot + slot / 2, 90), width - 90) }}>
       <span className="dash-tip-date">{longDate(current.day)}</span>
-      <span><i className="is-portfolio" />Portfolio<b>{nf.format(current.portfolio)}</b></span>
-      <span><i className="is-hub" />Hub<b>{nf.format(current.hub)}</b></span>
-      <span className="dash-tip-foot">{plural(current.visitors, 'visitor')} · {plural(current.downloads, 'download')}</span>
+      {keys.map((k, n) => <span key={k}><i className={`is-s${n}`} />{keys.length > 1 ? SITE_LABEL[k] : 'Page views'}<b>{nf.format(current[k] || 0)}</b></span>)}
+      <span className="dash-tip-foot">{plural(current.visitors, 'visitor')}</span>
     </div>}
   </div>;
 }
@@ -210,16 +219,16 @@ function Empty({ children }) { return <p className="dash-empty">{children}</p>; 
 function Traffic({ stats, c, days }) {
   const [table, setTable] = useState(false);
   const any = c.views.now > 0;
+  const keys = seriesIn(stats.daily);
   return <Card id="dash-traffic" title="Traffic" className="dash-span-2" aside={<span className="dash-chip">Page views · {days} days</span>}>
     <div className="dash-legend">
-      <div><span className="dash-swatch is-portfolio" /><strong>{compact(c.portfolioViews.now)}</strong><span>Portfolio views</span></div>
-      <div><span className="dash-swatch is-hub" /><strong>{compact(c.hubViews.now)}</strong><span>Hub views</span></div>
+      {keys.map((k, n) => <div key={k}><span className={`dash-swatch is-s${n}`} /><strong>{compact(c.siteViews[k].now)}</strong><span>{keys.length > 1 ? `${SITE_LABEL[k]} views` : 'Page views'}</span></div>)}
     </div>
-    {any ? <TrafficChart daily={stats.daily} /> : <Empty>No page views in the last {days} days yet. They appear here as soon as someone opens either site.</Empty>}
+    {any ? <TrafficChart daily={stats.daily} keys={keys} /> : <Empty>No page views in the last {days} days yet. They appear here as soon as someone opens omnisystems.my.</Empty>}
     {any && <div className="dash-table-toggle">
       <button type="button" className="dash-link-btn" onClick={() => setTable(!table)} aria-expanded={table}>{table ? 'Hide table' : 'Show as table'}</button>
-      {table && <div className="dash-table-wrap is-scroll"><table className="dash-table"><thead><tr><th scope="col">Day</th><th scope="col" className="dash-num">Portfolio</th><th scope="col" className="dash-num">Hub</th><th scope="col" className="dash-num">Visitors</th><th scope="col" className="dash-num">Downloads</th></tr></thead>
-        <tbody>{[...stats.daily].reverse().map(d => <tr key={d.day}><td>{longDate(d.day)}</td><td>{nf.format(d.portfolio)}</td><td>{nf.format(d.hub)}</td><td>{nf.format(d.visitors)}</td><td>{nf.format(d.downloads)}</td></tr>)}</tbody></table></div>}
+      {table && <div className="dash-table-wrap is-scroll"><table className="dash-table"><thead><tr><th scope="col">Day</th>{keys.map(k => <th key={k} scope="col" className="dash-num">{keys.length > 1 ? SITE_LABEL[k] : 'Page views'}</th>)}<th scope="col" className="dash-num">Visitors</th></tr></thead>
+        <tbody>{[...stats.daily].reverse().map(d => <tr key={d.day}><td>{longDate(d.day)}</td>{keys.map(k => <td key={k}>{nf.format(d[k] || 0)}</td>)}<td>{nf.format(d.visitors)}</td></tr>)}</tbody></table></div>}
     </div>}
   </Card>;
 }
@@ -270,7 +279,7 @@ function TopActions({ stats }) {
 }
 
 function LiveActivity({ stats }) {
-  return <Card id="dash-live" title="Latest activity" className="dash-span-2" aside={<span className="dash-chip">Both sites</span>}>
+  return <Card id="dash-live" title="Latest activity" className="dash-span-2" aside={<span className="dash-chip">omnisystems.my</span>}>
     {stats.recent.length ? <div className="dash-table-wrap"><table className="dash-table is-rows">
       <thead><tr><th scope="col">When</th><th scope="col">Site</th><th scope="col">Activity</th><th scope="col" className="dash-hide-sm">Device</th><th scope="col" className="dash-hide-sm">Source</th></tr></thead>
       <tbody>{stats.recent.map((row, i) => <tr key={i}>
@@ -280,7 +289,7 @@ function LiveActivity({ stats }) {
         <td className="dash-hide-sm dash-muted">{row.device ? row.device[0].toUpperCase() + row.device.slice(1) : '—'}</td>
         <td className="dash-hide-sm dash-muted">{row.referrer || '—'}</td>
       </tr>)}</tbody>
-    </table></div> : <Empty>Nothing recorded yet. Open either live site and it shows up here.</Empty>}
+    </table></div> : <Empty>Nothing recorded yet. Open omnisystems.my and it shows up here.</Empty>}
   </Card>;
 }
 
@@ -361,18 +370,18 @@ export default function Dashboard({ Link }) {
     <div className="dash-top">
       <div>
         <span className="eyebrow">{longDate(Date.now())}</span>
-        <h1>{greeting()}, Yusuf.</h1>
-        <p className="dash-sub">Here is how your hub and portfolio are doing{ready && stats.live > 0 ? '' : '.'}{ready && stats.live > 0 && <> · <span className="dash-live"><i />{plural(stats.live, 'person', 'people')} on the sites now</span></>}</p>
+        <h1>Good <em>{greeting().slice(5)}.</em></h1>
+        <p className="dash-sub">Here is how omnisystems.my is doing{ready && stats.live > 0 ? '' : '.'}{ready && stats.live > 0 && <> · <span className="dash-live"><i />{plural(stats.live, 'person', 'people')} on the site now</span></>}</p>
       </div>
       <div className="dash-top-actions">
         <div className="adm-seg" role="radiogroup" aria-label="Period">
           {RANGES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={days === value} className={days === value ? 'active' : ''} onClick={() => setDays(value)}>{label}</button>)}
         </div>
-        <Link to="/projects/new" className="button button-primary"><Icon name="plus" /> New project</Link>
+        <Link to="/website-portfolio/new" className="button button-primary"><Icon name="plus" /> New project</Link>
       </div>
     </div>
 
-    {missing && <div className="adm-banner"><span>Visitor analytics is not set up yet. Run the <code>site_events</code> migration; page views, downloads and enquiries from both sites then appear here.</span></div>}
+    {missing && <div className="adm-banner"><span>Visitor analytics is not set up yet. Run the <code>site_events</code> migrations in this Supabase project; page views and enquiries from omnisystems.my then appear here.</span></div>}
     {!missing && statsError && <div className="adm-banner is-error"><span>Visitor analytics could not load: {statsError}</span></div>}
     {contentError && <div className="adm-banner is-error"><span>{contentError}</span><button className="button button-secondary" type="button" onClick={reloadContent}>Try again</button></div>}
 
@@ -380,8 +389,8 @@ export default function Dashboard({ Link }) {
       <ul className="dash-kpis" aria-label={`Last ${days} days`}>
         <Kpi dark icon="users" label="Visitors" value={c.visitors.now} pair={c.visitors} days={days} />
         <Kpi icon="eye" label="Page views" value={c.views.now} pair={c.views} days={days} />
-        <Kpi icon="download" label="Downloads" value={c.downloads.now} pair={c.downloads} days={days} />
-        <Kpi icon="message" label="Enquiries" value={c.leads.now} pair={c.leads} days={days} />
+        <Kpi icon="message" label="WhatsApp, calls, email" value={c.whatsapp.now} pair={c.whatsapp} days={days} />
+        <Kpi icon="mail" label="Contact forms" value={c.forms.now} pair={c.forms} days={days} />
         <Kpi icon="pointer" label="Clicks out" value={c.clicks.now} pair={c.clicks} days={days} />
       </ul>
       <div className="dash-grid">
@@ -401,6 +410,6 @@ export default function Dashboard({ Link }) {
         <ContentTable content={content} Link={Link} />
       </div>}
 
-    {ready && <p className="dash-note"><Icon name="clock" /><span>Counts are live from both sites (yusufaiman.me and hub.yusufaiman.me); bots and test sites are skipped. To keep your own visits out, open each site once with <code>?notrack=1</code> on every device you use.</span></p>}
+    {ready && <p className="dash-note"><Icon name="clock" /><span>Counts are live from omnisystems.my; bots, previews and localhost are skipped. To keep your own visits out, open the site once with <code>?notrack=1</code> on every device you use.</span></p>}
   </div>;
 }

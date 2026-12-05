@@ -1,0 +1,285 @@
+/*
+ * Omni Systems signatures for the admin (2026-12-05).
+ *
+ * Loaded last (src/main.jsx), on top of the token swap in site.css, so the
+ * admin reads like omnisystems.my without touching each component: the
+ * four-colour hairline, four-dot eyebrows, one logo colour per KPI and
+ * sidebar section, soft four-colour light behind each page head, Omni card
+ * shadows and lift, and the Playfair accent in headings. Colour stays sparse
+ * and balanced: the four always appear together, none leads.
+ */
+
+/* ---- Brand ------------------------------------------------------------- */
+.adm-brand img,
+.adm-auth-brand img {
+  width: 26px;
+  height: 26px;
+  border-radius: 0;
+  object-fit: contain;
+}
+.adm-brand,
+.adm-auth-brand {
+  font-size: 15px;
+  letter-spacing: -0.04em;
+}
+.adm-brand b,
+.adm-auth-brand b {
+  margin-left: 2px;
+  letter-spacing: 0;
+}
+
+/* The logo's four colours as one hairline, as on the site's header and footer. */
+.adm-side::before,
+.adm-topbar::before,
+.adm-auth-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--omni-cyan) 0 25%, var(--omni-blue) 25% 50%, var(--omni-yellow) 50% 75%, var(--omni-red) 75% 100%);
+  transform-origin: left;
+  animation: omni-bar-in 1.2s cubic-bezier(0.77, 0, 0.175, 1) both;
+}
+.adm-auth-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-xl);
+}
+@keyframes omni-bar-in {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* ---- Eyebrows: four dots instead of one square ------------------------- */
+.eyebrow::before {
+  width: 27px;
+  height: 6px;
+  background:
+    radial-gradient(circle at 3px 3px, var(--omni-cyan) 2.6px, transparent 3.1px),
+    radial-gradient(circle at 10px 3px, var(--omni-blue) 2.6px, transparent 3.1px),
+    radial-gradient(circle at 17px 3px, var(--omni-yellow) 2.6px, transparent 3.1px),
+    radial-gradient(circle at 24px 3px, var(--omni-red) 2.6px, transparent 3.1px);
+}
+.eyebrow-light::before,
+.purchase-panel .eyebrow::before,
+.footer-note .eyebrow::before {
+  background:
+    radial-gradient(circle at 3px 3px, var(--omni-cyan) 2.6px, transparent 3.1px),
+    radial-gradient(circle at 10px 3px, var(--omni-blue) 2.6px, transparent 3.1px),
+    radial-gradient(circle at 17px 3px, var(--omni-yellow) 2.6px, transparent 3.1px),
+    radial-gradient(circle at 24px 3px, var(--omni-red) 2.6px, transparent 3.1px);
+}
+
+/* ---- Sidebar: one logo colour per section, in logo order ---------------- */
+.adm-side-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.adm-side-label::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dot, var(--omni-cyan));
+}
+.adm-side-section:nth-child(4n + 1) { --dot: var(--omni-cyan); }
+.adm-side-section:nth-child(4n + 2) { --dot: var(--omni-blue); }
+.adm-side-section:nth-child(4n + 3) { --dot: var(--omni-yellow); }
+.adm-side-section:nth-child(4n + 4) { --dot: var(--omni-red); }
+.adm-shell.is-collapsed .adm-side-label::before {
+  display: none;
+}
+/* The current page: ink pill with its section's colour as a small dot. */
+.adm-side-nav a.active::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dot, var(--omni-cyan));
+}
+.adm-shell.is-collapsed .adm-side-nav a.active::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+/* ---- Page head: soft four-colour light, as behind the site's heroes ---- */
+/* On the whole content column (not the centred container), so it runs edge
+   to edge from the sidebar to the window, under the see-through topbar. */
+.adm-body {
+  position: relative;
+  isolation: isolate;
+}
+.adm-body::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 340px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 110% at 8% 0%, rgba(31, 198, 193, var(--orb)), transparent 70%),
+    radial-gradient(38% 110% at 36% 0%, rgba(56, 182, 255, var(--orb)), transparent 70%),
+    radial-gradient(38% 110% at 64% 0%, rgba(237, 201, 54, var(--orb)), transparent 70%),
+    radial-gradient(38% 110% at 92% 0%, rgba(241, 97, 97, var(--orb)), transparent 70%);
+  opacity: 0.6;
+  -webkit-mask-image: linear-gradient(#000, transparent);
+  mask-image: linear-gradient(#000, transparent);
+}
+.adm-auth {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.adm-auth::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 60%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(30% 90% at 10% 0%, rgba(31, 198, 193, var(--orb)), transparent 70%),
+    radial-gradient(30% 90% at 37% 0%, rgba(56, 182, 255, var(--orb)), transparent 70%),
+    radial-gradient(30% 90% at 63% 0%, rgba(237, 201, 54, var(--orb)), transparent 70%),
+    radial-gradient(30% 90% at 90% 0%, rgba(241, 97, 97, var(--orb)), transparent 70%);
+  opacity: 0.9;
+}
+
+/* Headings: Inter, tight; an <em> turns to Playfair italic (site rule). */
+.adm h1 {
+  letter-spacing: -0.045em;
+}
+.adm h1 em {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+/* ---- Surfaces: Omni card shadow and the gentle lift on hover ------------ */
+.adm-card,
+.adm-list,
+.dash-card,
+.dash-kpi,
+.adm-auth-card {
+  box-shadow: var(--shadow-card);
+}
+.dash-kpi {
+  position: relative;
+  transition:
+    transform 0.28s var(--ease),
+    border-color 0.28s ease,
+    box-shadow 0.28s ease;
+}
+@media (hover: hover) {
+  .dash-kpi:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--fg) 30%, transparent);
+    box-shadow: var(--shadow-pop);
+  }
+}
+/* One logo colour per KPI: a short bar on top, as on the site's cards. */
+.dash-kpi::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 28px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  transform: translateX(-50%);
+  background: var(--hue, var(--omni-cyan));
+  transition: width 0.28s var(--ease);
+}
+.dash-kpi:hover::before {
+  width: 56px;
+}
+.dash-kpi:nth-child(5n + 1) { --hue: var(--omni-cyan); }
+.dash-kpi:nth-child(5n + 2) { --hue: var(--omni-blue); }
+.dash-kpi:nth-child(5n + 3) { --hue: var(--omni-yellow); }
+.dash-kpi:nth-child(5n + 4) { --hue: var(--omni-red); }
+.dash-kpi:nth-child(5n + 5) { --hue: var(--omni-cyan); }
+.dash-kpi strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Data: monochrome first, the logo colours for the second series ----- */
+.dash {
+  --chart-2: var(--omni-cyan);
+  --chart-3: var(--omni-blue);
+}
+.dash-live i {
+  background: var(--omni-cyan);
+}
+.dash-live i::after {
+  border-color: var(--omni-cyan);
+}
+.dash-chip {
+  background: var(--surface);
+}
+
+/* Status pills: published reads as live (cyan dot), drafts stay hollow. */
+.adm-pill.is-published {
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+.adm-pill.is-published::before {
+  background: var(--omni-cyan);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--omni-cyan) 22%, transparent);
+}
+
+/* Segmented controls and search: the site's pill rhythm. */
+.adm-seg,
+.adm-search {
+  box-shadow: var(--shadow-card);
+}
+
+/* Primary buttons: a light sweep on hover, as on the site. */
+@media (hover: hover) and (pointer: fine) {
+  .button-primary,
+  .button-dark {
+    position: relative;
+    overflow: hidden;
+  }
+  .button-primary::after,
+  .button-dark::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--inv-fg) 28%, transparent) 50%, transparent 70%);
+    transform: translateX(-130%);
+  }
+  .button-primary:hover::after,
+  .button-dark:hover::after {
+    transform: translateX(130%);
+    transition: transform 0.75s var(--ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-side::before,
+  .adm-topbar::before,
+  .adm-auth-card::before {
+    animation: none;
+  }
+  .dash-kpi:hover {
+    transform: none;
+  }
+}
+
+/* ---- Traffic series: one per site, website first (ink), then the logo cyan and blue ---- */
+.dash-bar.is-s0 { fill: var(--fg); }
+.dash-bar.is-s1 { fill: var(--chart-2); }
+.dash-bar.is-s2 { fill: var(--chart-3); }
+.dash-swatch.is-s0, .dash-tip i.is-s0 { background: var(--fg); }
+.dash-swatch.is-s1, .dash-tip i.is-s1 { background: var(--chart-2); }
+.dash-swatch.is-s2, .dash-tip i.is-s2 { background: var(--chart-3); }
+.dash-site.is-website { background: var(--inv-bg); color: var(--inv-fg); }
