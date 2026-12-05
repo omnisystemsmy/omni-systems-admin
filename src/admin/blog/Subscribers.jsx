@@ -12,6 +12,9 @@ const STATUS = [['subscribed', 'Subscribed'], ['pending', 'Pending'], ['unsubscr
 const STATUS_LABEL = { subscribed: 'Subscribed', pending: 'Pending', unsubscribed: 'Unsubscribed' };
 const LANG_LABEL = { en: 'EN', ms: 'BM' };
 const nf = new Intl.NumberFormat('en-MY');
+// Sign-ups on the portfolio store the page path; on the hub (download box) "hub:<path>".
+const sourceUrl = source => (source.startsWith('hub:') ? `${SITES.hub.url}${source.slice(4)}` : `${SITES.portfolio.url}${source}`);
+const sourceLabel = source => (source.startsWith('hub:') ? `hub ${source.slice(4)}` : source);
 
 function useSubscribers() {
   const [data, setData] = useState({ loading: true, rows: [], missing: false, error: '' });
@@ -88,6 +91,7 @@ export default function Subscribers({ Link }) {
       <div><p className="eyebrow">Blog</p><h1>Subscribers</h1></div>
       <div className="adm-head-actions">
         <a className="button button-secondary" href={`${SITES.portfolio.url}/blog`} target="_blank" rel="noreferrer"><Icon name="external" /> See the form</a>
+        <Link to="/blog/newsletter" className="button button-secondary"><Icon name="mail" /> Write a newsletter</Link>
         <button type="button" className="button button-primary" onClick={exportCsv}><Icon name="download" /> Export CSV</button>
       </div>
     </div>
@@ -114,7 +118,7 @@ export default function Subscribers({ Link }) {
         <span className="nl-avatar" aria-hidden="true">{row.email[0].toUpperCase()}</span>
         <div className="adm-row-title">
           <span className="nl-email"><span className={`bl-lang is-${row.lang}`} title={row.lang === 'ms' ? 'Signed up in Malay' : 'Signed up in English'}>{LANG_LABEL[row.lang]}</span>{row.email}</span>
-          <small>{row.source ? <span className="nl-source">from <a href={`${SITES.portfolio.url}${row.source}`} target="_blank" rel="noreferrer">{row.source}</a> · </span> : null}
+          <small>{row.source ? <span className="nl-source">from <a href={sourceUrl(row.source)} target="_blank" rel="noreferrer">{sourceLabel(row.source)}</a> · </span> : null}
             {row.status === 'subscribed' && row.confirmed_at ? `confirmed ${fmtDate(row.confirmed_at)}` : row.status === 'unsubscribed' && row.unsubscribed_at ? `left ${fmtDate(row.unsubscribed_at)}` : `signed up ${fmtDate(row.created_at)}`}</small>
         </div>
         <span className={`adm-pill nl-state is-${row.status}`}>{STATUS_LABEL[row.status]}</span>
@@ -129,7 +133,7 @@ export default function Subscribers({ Link }) {
       <Link to="/blog" className="button button-secondary">Back to articles</Link>
     </div>}
 
-    <p className="dash-note"><Icon name="mail" /><span>Only email addresses marked Subscribed: they confirmed by email. Every newsletter must include an unsubscribe link. Delete removes the address completely (use it when someone asks to be forgotten).</span></p>
+    <p className="dash-note"><Icon name="mail" /><span>Only addresses marked Subscribed get newsletters: they confirmed by email. Readers sign up on the blog and in the hub's download box. Delete removes the address completely (use it when someone asks to be forgotten).</span></p>
 
     {confirm && <ConfirmDialog
       title={confirm.kind === 'delete' ? 'Delete this address?' : 'Unsubscribe this address?'}

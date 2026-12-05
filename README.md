@@ -160,22 +160,42 @@ The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipT
 
 ## Newsletter
 
-Readers subscribe to new guides from a box at the end of every article and on `/blog` (English and Malay). Sign-up is double opt-in: an address is only `subscribed` after its owner clicks the link in the confirmation email.
+Readers subscribe to new guides in three places. Sign-up is double opt-in: an address is only `subscribed` after its owner clicks the link in the confirmation email.
 
+- **Where readers sign up**:
+  - a box at the end of every article and on `/blog`, in English and Malay;
+  - a popup card on the blog. It appears once, when a reader is halfway through an article, or after 20 seconds on `/blog`. Closing it keeps it away for 14 days, and it never shows again after a sign-up;
+  - the hub's download box. A free download asks for an email first, with "No thanks, just download" underneath. Sources are stored as `hub:<path>`.
 - **Flow**:
-  1. The portfolio form posts to its `/api/newsletter` (rate-limited per visitor, honeypot for bots).
+  1. The form posts to the portfolio's `/api/newsletter`, which rate-limits per visitor and has a honeypot for bots. The hub calls the same route, allowed by CORS.
   2. That calls the Edge Function `newsletter` (`supabase/functions/newsletter`). The function saves the address as `pending` and sends the confirmation email through Resend: one per address per 5 minutes, at most 100 an hour.
   3. The link opens `yusufaiman.me/newsletter/confirm`, which confirms in the browser after the page loads, so mail scanners cannot confirm on their own.
   4. Every email has an unsubscribe link (`/newsletter/unsubscribe`, a button) and a `List-Unsubscribe` header.
-- **Admin `/blog/subscribers`** (`src/admin/blog/Subscribers.jsx`): counts (subscribed, new in 30 days, pending, unsubscribed), filters by status and language, search, Unsubscribe and Delete per address, and **Export CSV** of confirmed addresses for your email tool.
-- **Privacy**: the table stores only the address, language, the page it was signed up on and the dates. The public cannot read it; only the function writes it.
+- **Sending: `/blog/newsletter`** (`src/admin/blog/Newsletter.jsx`):
+  - Write a newsletter with the same editor as articles. Product cards and callouts work, and images can be added.
+  - "Start from an article" fills in the subject, an intro, the link and the article's products.
+  - Pick the audience: English, Malay or everyone.
+  - **Preview the email**, or **Send me a test**, which goes to your admin address marked [Test].
+  - **Send now** emails every confirmed subscriber in the audience, each with their own unsubscribe link.
+  - Sending runs through the Edge Function `newsletter-send`, for admins only. It sends 500 addresses per call in batches of 100, and the page keeps calling until everyone has it.
+  - Every address is recorded in `newsletter_deliveries`, so nobody gets the same issue twice. A send that stops (rate limit, outage, closed tab) carries on with "Carry on sending". Failed addresses can be retried.
+  - Links to the sites get `utm_source=newsletter&utm_medium=email`. An issue made from an article uses that article's campaign, so its clicks show in the article's stats.
+  - A sent issue can no longer be edited.
+- **Admin `/blog/subscribers`** (`src/admin/blog/Subscribers.jsx`):
+  - counts: subscribed, new in 30 days, pending, unsubscribed;
+  - filters by status and language, and search;
+  - Unsubscribe and Delete per address;
+  - **Export CSV** of confirmed addresses.
+- **Privacy**: the tables store only the address, language, the page it was signed up on and the dates. The public cannot read them; only the functions write them.
+- **Resend limits**: the free plan sends 100 emails a day and 3,000 a month. That includes confirmation emails. Upgrade the plan before the list outgrows it.
 - **Setup** (once):
-  1. Push the migration `20261208000000_newsletter.sql`.
-  2. Deploy the function: `npx supabase functions deploy newsletter --no-verify-jwt`.
+  1. Push the migrations `20261208000000_newsletter.sql` and `20261209000000_newsletter_issues.sql`.
+  2. Deploy the functions:
+     - `npx supabase functions deploy newsletter --no-verify-jwt`
+     - `npx supabase functions deploy newsletter-send`
   3. In Dashboard → Edge Functions → Secrets, add:
-     - `RESEND_API_KEY`: the same key as the portfolio's contact form;
+     - `RESEND_API_KEY`: a Resend API key with sending access;
      - `NEWSLETTER_FROM`: a sender on your verified Resend domain, e.g. `Yusuf Aiman <hello@yusufaiman.me>`.
-- **Not built yet**: writing and sending the newsletter itself. For now, export the CSV into an email tool, or send through Resend.
 
 ## Code
 
@@ -232,6 +252,7 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261206000000_blog.sql` | `blog_posts`: Markdown articles with SEO fields and products (jsonb). `lang` and `translation_of` are ready for Malay editions. The public can read an article only when `status = published` and `published_at <= now()`, so a future date schedules it. Admins read and write everything. Pushed 2026-12-05. |
 | `20261207000000_blog_analytics.sql` | `site_events.campaign` (`<utm_medium>:<utm_campaign>` of the visit; insert allowed like the other columns) and the `article_read` event. Adds `blog_stats(days, post_id)`: per article and blog-wide views, visitors, reads, product clicks, hub visits and leads, plus views per day, sources, products clicked and leads (security invoker: admins only). Pushed 2026-12-05. |
 | `20261208000000_newsletter.sql` | `newsletter_subscribers` (email, lang, status pending / subscribed / unsubscribed, source page, token, dates). No access for the public; the `newsletter` Edge Function writes it; admins read, unsubscribe and delete. Adds the `newsletter_signup` site event. Pushed 2026-12-05; function deployed. |
+| `20261209000000_newsletter_issues.sql` | `newsletter_issues` (subject, preview text, Markdown body, audience en / ms / all, linked article, status draft / sending / sent, counts) and `newsletter_deliveries` (one row per address per issue). Admins write drafts; only the `newsletter-send` function changes status and records deliveries. A sent issue cannot be edited. |
 
 All migrations are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 

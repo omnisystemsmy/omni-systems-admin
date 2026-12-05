@@ -11,6 +11,7 @@ import Dashboard from './Dashboard';
 import Social from './social/Social';
 const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load it only on /blog
 const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
+const Newsletter = React.lazy(() => import('./blog/Newsletter')); // /blog/newsletter: write and send newsletters
 import { CommandPalette, NAV, Notifications } from './chrome';
 import './admin.css';
 
@@ -476,7 +477,7 @@ export default function AdminApp() {
     robots.content = 'noindex, nofollow';
   }, []);
 
-  const [section = 'dashboard', id] = path.split('/').filter(Boolean);
+  const [section = 'dashboard', id, sub] = path.split('/').filter(Boolean);
   const isDashboard = section === 'dashboard';
   const isSocial = section === 'social';
   const isBlog = section === 'blog';
@@ -493,6 +494,7 @@ export default function AdminApp() {
     const socialKey = id === 'calendar' || id === 'accounts' ? `social-${id}` : 'social-posts';
     return <AdminShell session={auth.session} entityKey={socialKey}><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
   }
+  if (isBlog && id === 'newsletter') return <AdminShell session={auth.session} entityKey="blog-newsletter"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Newsletter view={sub} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
   if (isBlog && id === 'subscribers') return <AdminShell session={auth.session} entityKey="blog-subscribers"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Subscribers Link={Link} /></React.Suspense></AdminShell>;
   if (isBlog) return <AdminShell session={auth.session} entityKey="blog"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Blog view={id} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
   if (!entity) return null;
