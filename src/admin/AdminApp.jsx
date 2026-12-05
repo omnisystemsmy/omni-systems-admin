@@ -10,6 +10,7 @@ import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError
 import Dashboard from './Dashboard';
 import Social from './social/Social';
 const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load it only on /blog
+const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
 import { CommandPalette, NAV, Notifications } from './chrome';
 import './admin.css';
 
@@ -492,6 +493,7 @@ export default function AdminApp() {
     const socialKey = id === 'calendar' || id === 'accounts' ? `social-${id}` : 'social-posts';
     return <AdminShell session={auth.session} entityKey={socialKey}><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
   }
+  if (isBlog && id === 'subscribers') return <AdminShell session={auth.session} entityKey="blog-subscribers"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Subscribers Link={Link} /></React.Suspense></AdminShell>;
   if (isBlog) return <AdminShell session={auth.session} entityKey="blog"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><Blog view={id} Link={Link} navigate={navigate} setLeaveGuard={setLeaveGuard} /></React.Suspense></AdminShell>;
   if (!entity) return null;
 

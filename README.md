@@ -158,6 +158,25 @@ The blog editor lives in `src/admin/blog/` and loads only on /blog, because TipT
 - **How the hub knows the article**: article links carry `utm_campaign=<slug>` (`ms/<slug>` for Malay). The hub keeps it for the visit as `campaign = blog:<slug>`.
 - An article is matched by its current URL, so changing a slug starts its numbers again.
 
+## Newsletter
+
+Readers subscribe to new guides from a box at the end of every article and on `/blog` (English and Malay). Sign-up is double opt-in: an address is only `subscribed` after its owner clicks the link in the confirmation email.
+
+- **Flow**:
+  1. The portfolio form posts to its `/api/newsletter` (rate-limited per visitor, honeypot for bots).
+  2. That calls the Edge Function `newsletter` (`supabase/functions/newsletter`). The function saves the address as `pending` and sends the confirmation email through Resend: one per address per 5 minutes, at most 100 an hour.
+  3. The link opens `yusufaiman.me/newsletter/confirm`, which confirms in the browser after the page loads, so mail scanners cannot confirm on their own.
+  4. Every email has an unsubscribe link (`/newsletter/unsubscribe`, a button) and a `List-Unsubscribe` header.
+- **Admin `/blog/subscribers`** (`src/admin/blog/Subscribers.jsx`): counts (subscribed, new in 30 days, pending, unsubscribed), filters by status and language, search, Unsubscribe and Delete per address, and **Export CSV** of confirmed addresses for your email tool.
+- **Privacy**: the table stores only the address, language, the page it was signed up on and the dates. The public cannot read it; only the function writes it.
+- **Setup** (once):
+  1. Push the migration `20261208000000_newsletter.sql`.
+  2. Deploy the function: `npx supabase functions deploy newsletter --no-verify-jwt`.
+  3. In Dashboard → Edge Functions → Secrets, add:
+     - `RESEND_API_KEY`: the same key as the portfolio's contact form;
+     - `NEWSLETTER_FROM`: a sender on your verified Resend domain, e.g. `Yusuf Aiman <hello@yusufaiman.me>`.
+- **Not built yet**: writing and sending the newsletter itself. For now, export the CSV into an email tool, or send through Resend.
+
 ## Code
 
 The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list and editor. Everything specific to a section is one object in `src/admin/entities.jsx`:
@@ -211,7 +230,8 @@ The admin is **config-driven**. `src/admin/AdminApp.jsx` holds the shell, list a
 | `20261205000700_social.sql` | Social posting: `social_accounts`, `social_tokens` and `social_oauth_states` (no grants to anon/authenticated: Edge Functions only), `social_posts`, `social_post_targets`, the `social_claim_targets` work queue, the public `social` bucket (admin writes), and two pg_cron jobs (publish check every minute; token refresh daily). Pushed and functions deployed 2026-12-04. Setup: `docs/social-setup.md`. |
 | `20261205000800_social_labels.sql` | `social_posts.labels` (private labels for sorting and filtering; at most 20). Pushed 2026-12-05. |
 | `20261206000000_blog.sql` | `blog_posts`: Markdown articles with SEO fields and products (jsonb). `lang` and `translation_of` are ready for Malay editions. The public can read an article only when `status = published` and `published_at <= now()`, so a future date schedules it. Admins read and write everything. Pushed 2026-12-05. |
-| `20261207000000_blog_analytics.sql` | `site_events.campaign` (`<utm_medium>:<utm_campaign>` of the visit; insert allowed like the other columns) and the `article_read` event. Adds `blog_stats(days, post_id)`: per article and blog-wide views, visitors, reads, product clicks, hub visits and leads, plus views per day, sources, products clicked and leads (security invoker: admins only). |
+| `20261207000000_blog_analytics.sql` | `site_events.campaign` (`<utm_medium>:<utm_campaign>` of the visit; insert allowed like the other columns) and the `article_read` event. Adds `blog_stats(days, post_id)`: per article and blog-wide views, visitors, reads, product clicks, hub visits and leads, plus views per day, sources, products clicked and leads (security invoker: admins only). Pushed 2026-12-05. |
+| `20261208000000_newsletter.sql` | `newsletter_subscribers` (email, lang, status pending / subscribed / unsubscribed, source page, token, dates). No access for the public; the `newsletter` Edge Function writes it; admins read, unsubscribe and delete. Adds the `newsletter_signup` site event. Pushed 2026-12-05; function deployed. |
 
 All migrations are pushed, and the seeds below were run on 2026-12-04 (7 experiences, 12 achievements, 9 About sections, 1 featured resume, details for 6 projects). RLS checked with the publishable key: anonymous reads work, anonymous inserts are refused (401). Seeds are insert-only and generated from the portfolio's code:
 

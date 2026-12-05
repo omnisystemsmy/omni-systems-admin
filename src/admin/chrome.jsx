@@ -14,7 +14,7 @@ export const NAV_ICONS = {
 };
 export const NAV = [
   { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid']] },
-  { label: 'Blog', items: [['blog', '/blog', 'Articles', 'file']] },
+  { label: 'Blog', items: [['blog', '/blog', 'Articles', 'file'], ['blog-subscribers', '/blog/subscribers', 'Subscribers', 'mail']] },
   { label: 'Social', items: [['social-posts', '/social', 'Posts', 'send'], ['social-calendar', '/social/calendar', 'Calendar', 'calendar'], ['social-accounts', '/social/accounts', 'Accounts', 'users']] },
   ...GROUPS.map(group => ({ label: group.label, items: group.entities.map(key => [key, `/${key}`, ENTITIES[key].label, NAV_ICONS[key] || 'file']) })),
 ];
@@ -145,6 +145,7 @@ const SEEN_KEY = 'ya-admin-notif-seen';
 const EVENT_TEXT = {
   download: ['download', 'Downloaded'], buy_click: ['tag', 'Buy button clicked'], app_open: ['phone', 'App opened'],
   enquiry_click: ['message', 'WhatsApp enquiry'], resume_download: ['file', 'Resume downloaded'], contact_submit: ['mail', 'Contact form sent'],
+  newsletter_signup: ['mail', 'Newsletter sign-up'],
 };
 
 async function loadNotifications() {

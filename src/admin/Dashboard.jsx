@@ -13,12 +13,12 @@ const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
 const EVENT_LABEL = {
   page_view: 'Viewed', download: 'Downloaded', buy_click: 'Clicked buy', app_open: 'Opened app', enquiry_click: 'WhatsApp enquiry',
   resume_download: 'Downloaded resume', contact_submit: 'Sent contact form', outbound_click: 'Opened link',
-  article_read: 'Read to the end',
+  article_read: 'Read to the end', newsletter_signup: 'Signed up for the newsletter',
 };
 const EVENT_ICON = {
   page_view: 'eye', download: 'download', buy_click: 'tag', app_open: 'external', enquiry_click: 'message',
   resume_download: 'file', contact_submit: 'mail', outbound_click: 'link',
-  article_read: 'check',
+  article_read: 'check', newsletter_signup: 'mail',
 };
 const SITE_LABEL = { hub: 'Hub', portfolio: 'Portfolio' };
 
