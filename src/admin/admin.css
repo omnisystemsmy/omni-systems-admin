@@ -718,6 +718,12 @@
 .adm-stack-chip:hover { border-color:var(--fg-3); color:var(--fg); }
 .adm-stack-chip.is-on { border-color:var(--fg); background:var(--fg); color:var(--bg); }
 .adm-stack-chip span { opacity:.6; }
+.adm-stack-chip.is-custom { border-style:dashed; }
+.adm-stack-chip.is-on.is-custom { border-color:var(--fg-3); background:var(--surface); color:var(--fg); }
+.adm-stack-dot { display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; vertical-align:1px; }
+.adm-stack-custom { display:flex; gap:8px; }
+.adm-stack-custom input { flex:1; min-width:0; height:36px; }
+.adm-stack-custom .button { height:36px; flex-shrink:0; }
 /* Dashboard → Where visitors are: the States / Cities / Countries switch under the card title. */
 .dash-loc-seg { align-self:flex-start; margin-bottom:14px; }
 

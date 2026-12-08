@@ -1,9 +1,9 @@
 // What the admin can manage: the Omni Systems website (omnisystems.my): services, service categories, products, portfolio, the About page and the team.
 // Each entity says which columns it has, how its form looks, how it is validated and how a row is listed.
-import React, { Suspense, useEffect, useRef } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { SiteImg, siteAsset } from '../lib/sites';
-import { Field, Segmented, Switch, TagInput, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl } from './controls';
+import { Field, Segmented, Switch, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl } from './controls';
 import { TECH_GROUPS, TECHNOLOGIES, TECH_NAME } from './technologies';
 
 // Distinct values from a column, merged with sensible defaults, as [value, label] options.
@@ -160,19 +160,76 @@ const deliveryPayload = form => ({
 const BUILD_OPTIONS = { itemsLabel: 'Ways to build it', add: 'Add option', max: 6, fields: [['label', 'Option', 'e.g. Custom code (Next.js)'], ['note', 'What it means for the client', 'Fast, fully yours, nothing to renew or patch. Best for SEO and growth.', true]] };
 const DELIVERABLES_PLACEHOLDER = 'Source code in your own GitHub repository\nHosting, domain and admin accounts in your name\nHandover document with logins and settings\nA short user guide (PDF) and a walkthrough call';
 
+// A text box that adds what is typed on Enter (or when it loses focus), for the pickers' "add your own".
+function AddCustom({ placeholder, onAdd, label }) {
+  const [draft, setDraft] = useState('');
+  const add = () => { const text = keepNew(draft); if (text) onAdd(text); setDraft(''); };
+  return <div className="adm-stack-custom">
+    <input value={draft} onChange={event => setDraft(event.target.value)} placeholder={placeholder} maxLength={60} aria-label={label}
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
+    <button type="button" className="button button-secondary" onClick={add} disabled={!keepNew(draft)}>+ Add</button>
+  </div>;
+}
+
+// A technology name saved as typed (older portfolio rows: "Next.js") → its slug, so it lights up in the picker.
+const TECH_BY_NAME = Object.fromEntries([...TECHNOLOGIES.map(t => [t.name.toLowerCase(), t.slug]), ['postgres', 'postgresql'], ['node', 'nodejs'], ['tailwind', 'tailwind-css']]);
+const techSlug = text => (TECH_NAME[text] ? text : TECH_BY_NAME[String(text).trim().toLowerCase()] || String(text).trim());
+
 // Pick technologies from omnisystems.my/technology. The order picked is the order shown.
-function StackPicker({ value, onChange }) {
+// `custom`: also lets a technology not on the list be typed in; the website shows it as plain text.
+function StackPicker({ value, onChange, custom = false }) {
   const list = value || [];
   const toggle = slug => onChange(list.includes(slug) ? list.filter(s => s !== slug) : [...list, slug]);
+  const addOwn = text => { const slug = techSlug(text); if (!list.includes(slug)) onChange([...list, slug]); };
   return <div className="adm-field"><span>Tech stack</span>
-    {list.length > 0 && <div className="adm-stack-picked">{list.map(slug => <button type="button" key={slug} className="adm-stack-chip is-on" onClick={() => toggle(slug)} aria-label={`Remove ${TECH_NAME[slug] || slug}`}>{TECH_NAME[slug] || slug}<span aria-hidden="true">×</span></button>)}</div>}
+    {list.length > 0 && <div className="adm-stack-picked">{list.map(slug => <button type="button" key={slug} className={TECH_NAME[slug] ? 'adm-stack-chip is-on' : 'adm-stack-chip is-on is-custom'} onClick={() => toggle(slug)} aria-label={`Remove ${TECH_NAME[slug] || slug}`}>{TECH_NAME[slug] || slug}<span aria-hidden="true">×</span></button>)}</div>}
     <div className="adm-stack">
       {TECH_GROUPS.map(([key, label]) => <div key={key} className="adm-stack-group">
         <small>{label}</small>
         <div>{TECHNOLOGIES.filter(t => t.group === key).map(t => <button type="button" key={t.slug} className={list.includes(t.slug) ? 'adm-stack-chip is-on' : 'adm-stack-chip'} aria-pressed={list.includes(t.slug)} onClick={() => toggle(t.slug)}>{t.name}</button>)}</div>
       </div>)}
+      {custom && <div className="adm-stack-group">
+        <small>Not on the list</small>
+        <AddCustom label="Add a technology" placeholder="e.g. Docker, Ollama, Tailscale" onAdd={addOwn} />
+      </div>}
     </div>
-    <small className="adm-hint">From the Technology page. Missing one? Add it to the website's technology list first.</small>
+    <small className="adm-hint">{custom ? 'From the Technology page, in the order picked. One not on the list is shown on the site as plain text, without a logo.' : 'From the Technology page. Missing one? Add it to the website\'s technology list first.'}</small>
+  </div>;
+}
+
+// The services a project covered: picked from the Services page (grouped by category) or typed in.
+// Stored as [{ slug }] or [{ label }]; the website links a slug to its service page.
+function ServicesPicker({ value, onChange, ctx, division }) {
+  const list = Array.isArray(value) ? value : [];
+  const services = ctx.services || [];
+  const byslug = Object.fromEntries(services.map(s => [s.slug, s]));
+  const has = slug => list.some(item => item.slug === slug);
+  const toggle = slug => onChange(has(slug) ? list.filter(item => item.slug !== slug) : [...list, { slug }]);
+  const remove = index => onChange(list.filter((_, i) => i !== index));
+  const addOwn = text => {
+    const match = services.find(s => s.name.toLowerCase() === text.toLowerCase());
+    if (match) { if (!has(match.slug)) onChange([...list, { slug: match.slug }]); return; }
+    if (!list.some(item => item.label?.toLowerCase() === text.toLowerCase())) onChange([...list, { label: text }]);
+  };
+  // The project's own category first, then the rest in their usual order.
+  const groups = [...(ctx.divisions || [])].sort((a, b) => (b.slug === division) - (a.slug === division))
+    .map(d => [d, services.filter(s => s.division === d.slug)]).filter(([, items]) => items.length);
+  return <div className="adm-field"><span>Services</span>
+    {list.length > 0 && <div className="adm-stack-picked">{list.map((item, index) => {
+      const name = item.slug ? byslug[item.slug]?.name || item.slug : item.label;
+      return <button type="button" key={item.slug || `label:${item.label}`} className={item.slug ? 'adm-stack-chip is-on' : 'adm-stack-chip is-on is-custom'} onClick={() => remove(index)} aria-label={`Remove ${name}`}>{name}<span aria-hidden="true">×</span></button>;
+    })}</div>}
+    <div className="adm-stack">
+      {groups.map(([d, items]) => <div key={d.slug} className="adm-stack-group">
+        <small><i className="adm-stack-dot" style={{ background: HUE_HEX[d.hue] }} aria-hidden="true" />{d.name}</small>
+        <div>{items.map(s => <button type="button" key={s.slug} className={has(s.slug) ? 'adm-stack-chip is-on' : 'adm-stack-chip'} aria-pressed={has(s.slug)} onClick={() => toggle(s.slug)} title={s.code}>{s.name}</button>)}</div>
+      </div>)}
+      <div className="adm-stack-group">
+        <small>Not on the Services page</small>
+        <AddCustom label="Add a service" placeholder="e.g. Data migration, Staff training" onAdd={addOwn} />
+      </div>
+    </div>
+    <small className="adm-hint">Every service the work covered, in the order picked. A picked service links to its page; one typed in is shown as plain text.</small>
   </div>;
 }
 
@@ -477,6 +534,10 @@ const websiteProducts = {
 };
 
 // ---- Portfolio -----------------------------------------------------------------
+// A project's services, tidied: [{ slug }] for a service on the Services page, [{ label }] for one typed in.
+const cleanProjectServices = list => (Array.isArray(list) ? list : [])
+  .map(item => (item?.slug ? { slug: String(item.slug).trim() } : { label: String(item?.label || '').trim() }))
+  .filter(item => item.slug || item.label);
 const LINK_CONFIG = { itemsLabel: 'Links', add: 'Add link', fields: [['href', 'URL', 'https://voyagemy.com'], ['label', 'Label', 'voyagemy.com']] };
 
 // Records an uploaded image's size, which the site needs to lay it out without a jump.
@@ -495,10 +556,18 @@ function ImageSize({ url, onSize }) {
 const websitePortfolio = {
   key: 'website-portfolio', seo: 'web-projects', site: 'website', table: 'web_projects', label: 'Portfolio', singular: 'project', titleKey: 'name',
   groupHeader: 'Kind', priceHeader: 'Category',
-  columns: ['slug', 'name', 'kind', 'client', 'division', 'summary', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'featured', 'status', 'sort_order'],
-  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', summary: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, featured: false, status: 'draft', sort_order: 0 }),
-  fromRow: row => ({ links: Array.isArray(row?.links) ? row.links : [] }),
-  loadContext: async () => ({ divisions: await webDivisions() }),
+  columns: ['slug', 'name', 'kind', 'client', 'division', 'services', 'summary', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'featured', 'status', 'sort_order'],
+  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', services: [], summary: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({
+    links: Array.isArray(row?.links) ? row.links : [],
+    services: cleanProjectServices(row?.services),
+    // Older rows saved the stack as names ("Next.js"): match them to the picker's slugs, keep the rest as typed.
+    stack: [...new Set((Array.isArray(row?.stack) ? row.stack : []).map(techSlug).filter(Boolean))],
+  }),
+  loadContext: async () => {
+    const [divisions, services] = await Promise.all([webDivisions(), supabase.from('web_services').select('slug, code, name, division').order('sort_order').order('name')]);
+    return { divisions, services: services.data || [] };
+  },
   validate: form => {
     const errors = commonChecks(form, 'name');
     if (!form.division) errors.division = 'Pick a category.';
@@ -508,7 +577,7 @@ const websitePortfolio = {
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), kind: form.kind, client: form.kind === 'client' ? form.client.trim() : '', division: form.division,
-    summary: form.summary.trim(), highlights: form.highlights, stack: form.stack,
+    services: cleanProjectServices(form.services), summary: form.summary.trim(), highlights: form.highlights, stack: form.stack,
     links: form.links.map(l => ({ href: String(l.href || '').trim(), label: String(l.label || '').trim() || String(l.href || '').replace(/^https?:\/\//, '') })).filter(l => l.href),
     image_url: nil(form.image_url), image_alt: form.image_url ? form.image_alt.trim() : '',
     image_width: form.image_url ? int(form.image_width) : null, image_height: form.image_url ? int(form.image_height) : null,
@@ -518,19 +587,30 @@ const websitePortfolio = {
       <h2>Details</h2>
       <TitleSlug label="Project name" placeholder="e.g. Voyage System" titleKey="name" prefix="/portfolio/" {...{ form, errors, setTitle, setSlug }} />
       <Segmented label="Kind" value={form.kind} onChange={value => set('kind', value)} options={[['client', 'Client project'], ['omni', 'In-house']]} />
-      <div className="adm-two">
-        {form.kind === 'client' && <Field label="Client" hint="Registered name, shown on the card."><input value={form.client} onChange={event => set('client', event.target.value)} placeholder="e.g. Voyage Logistic (M) Sdn Bhd" /></Field>}
-        <SelectField label="Category" value={form.division} error={errors.division} onChange={value => set('division', value)} options={(ctx.divisions || []).map(d => [d.slug, d.name])} />
-      </div>
-      <Field label="Summary" error={errors.summary} hint="On the card and at the top of the project page."><textarea rows={4} value={form.summary} onChange={event => set('summary', event.target.value)} aria-invalid={!!errors.summary} /></Field>
+      {form.kind === 'client' && <Field label="Client" hint="Registered name, shown on the card."><input value={form.client} onChange={event => set('client', event.target.value)} placeholder="e.g. Voyage Logistic (M) Sdn Bhd" maxLength={160} /></Field>}
+      <Field label="Summary" error={errors.summary} hint={`${form.summary.length} characters · on the card and at the top of the project page`}><textarea rows={4} value={form.summary} onChange={event => set('summary', event.target.value)} aria-invalid={!!errors.summary} /></Field>
       <p className="adm-note">Never add a metric, client quote or outcome the client has not approved in writing.</p>
     </section>
     <section className="adm-card">
-      <h2>Project page</h2>
-      <LinesField label="What was built" value={form.highlights} onChange={value => set('highlights', value)} placeholder={'Booking & Freight Tracking: MAWB/HAWB logging…\nInvoicing Engine: …'} />
-      <TagInput label="Stack" value={form.stack} onChange={value => set('stack', value)} placeholder="e.g. Next.js" />
+      <h2>Category and services</h2>
+      <SelectField label="Main category" value={form.division} error={errors.division} onChange={value => set('division', value)}
+        options={(ctx.divisions || []).map(d => [d.slug, d.name])} hint="Sets the card's colour and the portfolio filter. Add categories under Website → Service categories." />
+      <ServicesPicker value={form.services} onChange={value => set('services', value)} ctx={ctx} division={form.division} />
+    </section>
+    <section className="adm-card">
+      <h2>What was built</h2>
+      <LinesField label="Scope" value={form.highlights} onChange={value => set('highlights', value)} placeholder={'Booking & Freight Tracking: MAWB/HAWB logging…\nInvoicing Engine: …'}
+        hint="One per line. “Title: what it does” shows the title in bold on the project page." />
+    </section>
+    <section className="adm-card">
+      <h2>How it is built</h2>
+      <StackPicker value={form.stack} onChange={value => set('stack', value)} custom />
+    </section>
+    <section className="adm-card">
+      <h2>Live links</h2>
       {errors.links && <p className="adm-error" role="alert">{errors.links}</p>}
       <ItemsField config={LINK_CONFIG} value={form.links} onChange={value => set('links', value)} />
+      <p className="adm-note">Each link is a button at the top of the project page. The first one is the main button.</p>
     </section>
     <section className="adm-card">
       <h2>Image</h2>
