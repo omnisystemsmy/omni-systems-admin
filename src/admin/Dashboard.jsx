@@ -262,6 +262,31 @@ function Audience({ stats, days }) {
   </Card>;
 }
 
+// Malaysian states by their ISO 3166-2 code, as Vercel sends them (x-vercel-ip-country-region).
+const MY_STATES = { '01': 'Johor', '02': 'Kedah', '03': 'Kelantan', '04': 'Melaka', '05': 'Negeri Sembilan', '06': 'Pahang', '07': 'Pulau Pinang', '08': 'Perak', '09': 'Perlis', '10': 'Selangor', '11': 'Terengganu', '12': 'Sabah', '13': 'Sarawak', '14': 'Kuala Lumpur', '15': 'Labuan', '16': 'Putrajaya' };
+let countryNames;
+const countryName = code => {
+  try { countryNames ||= new Intl.DisplayNames(['en'], { type: 'region' }); return countryNames.of(code) || code; } catch { return code; }
+};
+const regionName = (country, region) => (country === 'MY' && MY_STATES[region.padStart(2, '0')]) || `${region}, ${countryName(country)}`;
+
+// Where visitors are: states, cities or countries, by distinct visits. Rows recorded before locations were added have none.
+function Locations({ stats, days }) {
+  const [view, setView] = useState('regions');
+  const loc = stats.locations || {};
+  const rows = {
+    regions: (loc.regions || []).map(r => ({ label: regionName(r.country, r.region), value: Number(r.visitors) })),
+    cities: (loc.cities || []).map(r => ({ label: r.country === 'MY' ? `${r.city}${MY_STATES[String(r.region || '').padStart(2, '0')] ? `, ${MY_STATES[String(r.region).padStart(2, '0')]}` : ''}` : `${r.city}, ${countryName(r.country)}`, value: Number(r.visitors) })),
+    countries: (loc.countries || []).map(r => ({ label: countryName(r.country), value: Number(r.visitors) })),
+  }[view];
+  return <Card id="dash-locations" title="Where visitors are" aside={<span className="dash-chip">{rangeChip(days)}</span>}>
+    <div className="adm-seg dash-loc-seg" role="radiogroup" aria-label="Show by">
+      {[['regions', 'States'], ['cities', 'Cities'], ['countries', 'Countries']].map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'active' : ''} onClick={() => setView(key)}>{label}</button>)}
+    </div>
+    {rows.length ? <RankBars rows={rows} /> : <Empty>No locations yet. Visits from now on show their country, state and city here (approximate, never the IP).</Empty>}
+  </Card>;
+}
+
 function TopPages({ stats }) {
   const total = stats.pages.reduce((sum, p) => sum + Number(p.views), 0);
   return <Card id="dash-pages" title="Top pages" className="dash-span-2" aside={<span className="dash-chip">By views</span>}>
@@ -406,8 +431,9 @@ export default function Dashboard({ Link }) {
         <Traffic stats={stats} c={c} days={days} />
         <Audience stats={stats} days={days} />
         <TopPages stats={stats} />
-        <TopActions stats={stats} />
+        <Locations stats={stats} days={days} />
         <LiveActivity stats={stats} />
+        <TopActions stats={stats} />
         {content && <Attention content={content} Link={Link} />}
         {content && <ContentTable content={content} Link={Link} />}
         {content && <RecentEdits content={content} Link={Link} />}

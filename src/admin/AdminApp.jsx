@@ -8,6 +8,7 @@ import { ENTITIES } from './entities';
 import { SITES, SiteContext, SiteImg, siteLink } from '../lib/sites';
 import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError, slugify, toast } from './controls';
 import Dashboard from './Dashboard';
+const SearchPage = React.lazy(() => import('./Search'));
 import Social from './social/Social';
 const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load it only on /blog
 const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
@@ -503,10 +504,11 @@ export default function AdminApp() {
 
   const [section = 'dashboard', id, sub] = path.split('/').filter(Boolean);
   const isDashboard = section === 'dashboard';
+  const isSearch = section === 'search';
   const isSocial = section === 'social';
   const isBlog = section === 'blog';
   const entity = ENTITIES[section];
-  useEffect(() => { if (!entity && !isDashboard && !isSocial && !isBlog && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSocial, isBlog, auth.status]);
+  useEffect(() => { if (!entity && !isDashboard && !isSearch && !isSocial && !isBlog && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSearch, isSocial, isBlog, auth.status]);
 
   if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
   if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
@@ -514,6 +516,7 @@ export default function AdminApp() {
   if (auth.status === 'error') return <Notice title="Something went wrong." text={auth.error}><button className="button button-primary adm-block" type="button" onClick={() => window.location.reload()}>Reload</button></Notice>;
   if (auth.status === 'not-admin') return <Notice title="No admin access." text={`${auth.session.user.email} is signed in but is not an admin.`}><button className="button button-primary adm-block" type="button" onClick={() => supabase.auth.signOut()}>Sign out</button></Notice>;
   if (isDashboard) return <AdminShell session={auth.session} entityKey="dashboard"><Dashboard Link={Link} /></AdminShell>;
+  if (isSearch) return <AdminShell session={auth.session} entityKey="search"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><SearchPage /></React.Suspense></AdminShell>;
   if (isSocial) {
     const socialKey = id === 'calendar' || id === 'accounts' ? `social-${id}` : 'social-posts';
     return <AdminShell session={auth.session} entityKey={socialKey}><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
