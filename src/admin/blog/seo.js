@@ -13,7 +13,9 @@ export function plainText(markdown) {
     .replace(/^:::\w*.*$/gm, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[#>*_`~|-]+/g, ' ')
+    .replace(/[#>*_`~|]+/g, ' ')
+    // List bullets and rules, not the hyphen inside a word ("offline-first" stays one word, as a keyword has it).
+    .replace(/(^|\s)-+(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
