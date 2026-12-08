@@ -704,3 +704,8 @@
   .dash-devices { min-width:0; }
   .dash-device-list { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; }
 }
+/* Product preview with a cover: the cover fills the top, the logo sits on it. */
+.adm-preview-app-top.has-cover { overflow:hidden; aspect-ratio:16/10; padding:0; }
+.adm-preview-app-top .adm-preview-cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.adm-preview-app-top.has-cover .adm-preview-logo { position:absolute; left:12px; bottom:12px; width:48px; height:48px; border-radius:14px; box-shadow:0 6px 18px rgba(0,0,0,.18); }
+.adm-preview-app-top.has-cover .adm-preview-logo img { padding:6px; }

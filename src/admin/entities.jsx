@@ -1,6 +1,6 @@
 // What the admin can manage: the Omni Systems website (omnisystems.my): services, service categories, products, portfolio, the About page and the team.
 // Each entity says which columns it has, how its form looks, how it is validated and how a row is listed.
-import React, { Suspense, useEffect } from 'react';
+import React, { Suspense, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { SiteImg, siteAsset } from '../lib/sites';
 import { Field, Segmented, Switch, TagInput, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl } from './controls';
@@ -48,13 +48,13 @@ const CODE_RE = /^[A-Z]{2,5}-[0-9]{2,3}$/;
 const ContentEditor = React.lazy(() => import('./ContentEditor'));
 
 // A cover image (16:9) with its description, for service categories and services. The size hint shows the ratio.
-function CoverCard({ form, set, folder, what }) {
+function CoverCard({ form, set, folder, what, empty }) {
   return <section className="adm-card">
     <h2>Cover image</h2>
     <UploadField label="Cover image" bucket="covers" value={form.cover_url || ''} onChange={value => set('cover_url', value)} folder={folder} size={IMAGE_SIZES.wideCover} />
     {form.cover_url
       ? <Field label="Image description" hint="What the image shows, for screen readers and Google Images."><input value={form.cover_alt || ''} onChange={event => set('cover_alt', event.target.value)} maxLength={200} /></Field>
-      : <p className="adm-note">No image? The card and the {what} page show the code on the category's colour instead.</p>}
+      : <p className="adm-note">{empty || `No image? The card and the ${what} page show the code on the category's colour instead.`}</p>}
   </section>;
 }
 const coverPayload = form => ({ cover_url: nil(form.cover_url), cover_alt: form.cover_url ? String(form.cover_alt || '').trim() : '' });
@@ -277,6 +277,39 @@ const STAGE_LABEL = Object.fromEntries(PRODUCT_STAGES);
 const PRODUCT_GROUPS = ['Omni Apps', 'Personal Digital Experience', 'Business Operating Systems', 'Influence Discovery & Collaboration', 'Personal Identity & Self-Understanding'];
 const APP_CATEGORIES_WEB = ['Work & Organisation', 'Business Management', 'Creative Production', 'Technical & Data', 'Information & Operations', 'Intelligence Layer'];
 const SHOT_SIZE = { ratio: [2400, 1588], label: '≈3:2', size: [2400, 1588], note: 'A browser-framed screenshot of the live site.' };
+const SCREEN_SIZE = { ratio: [16, 10], size: [1920, 1200], note: 'A desktop or web screen. Phone screens (about 9:19.5, e.g. 1290 × 2796) work too: every screenshot is shown whole, never cropped.' };
+const cleanShots = list => (Array.isArray(list) ? list : [])
+  .map(s => ({ url: String(s?.url || '').trim(), alt: String(s?.alt || '').trim(), width: int(s?.width), height: int(s?.height) }))
+  .filter(s => s.url);
+
+// The app's interface screenshots: an upload and a description each, with their pixel size recorded for the site.
+function ScreenshotsField({ value, onChange, folder }) {
+  const list = Array.isArray(value) ? value : [];
+  // Sizes arrive after the image loads, so patch the latest list, not the one from that render.
+  const latest = useRef(list);
+  latest.current = list;
+  const update = (index, patch) => onChange(latest.current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  const move = (index, step) => { const next = [...list]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); onChange(next); };
+  return <div className="adm-items">
+    <div className="adm-items-head"><span>Screenshots</span><small>{list.length} of 12</small></div>
+    {list.map((item, index) => <div className="adm-item" key={index}>
+      <div className="adm-item-bar">
+        <b>{String(index + 1).padStart(2, '0')}</b>
+        <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move up">↑</button>
+        <button type="button" onClick={() => move(index, 1)} disabled={index === list.length - 1} aria-label="Move down">↓</button>
+        <button type="button" onClick={() => onChange(list.filter((_, i) => i !== index))} aria-label="Remove">Remove</button>
+      </div>
+      <div className="adm-item-fields">
+        <div className="adm-item-long"><UploadField label="Screenshot" bucket="covers" value={item.url || ''} onChange={url => update(index, { url, width: null, height: null })} folder={folder} size={SCREEN_SIZE} /></div>
+        <ImageSize url={item.url} onSize={(width, height) => { if (item.width !== width || item.height !== height) update(index, { width, height }); }} />
+        <Field label="What it shows" className="adm-item-long" hint="One short line, e.g. “The task board, grouped by project”. Shown under the image and read by screen readers.">
+          <input value={item.alt || ''} onChange={event => update(index, { alt: event.target.value })} maxLength={160} />
+        </Field>
+      </div>
+    </div>)}
+    <button className="button button-secondary adm-items-add" type="button" disabled={list.length >= 12} onClick={() => onChange([...list, { url: '', alt: '' }])}>+ Add screenshot</button>
+  </div>;
+}
 // Where a product can be downloaded or opened. The website shows a button for each (components/products/DownloadButtons.tsx).
 export const DOWNLOAD_PLATFORMS = [['google-play', 'Google Play'], ['app-store', 'App Store (iPhone, iPad)'], ['windows', 'Windows'], ['macos', 'macOS'], ['linux', 'Linux'], ['web', 'Web app'], ['other', 'Other download']];
 const LEGAL_PLACEHOLDER = {
@@ -287,9 +320,9 @@ const LEGAL_PLACEHOLDER = {
 const websiteProducts = {
   key: 'website-products', seo: 'web-products', site: 'website', table: 'web_products', label: 'Products', singular: 'product', titleKey: 'name',
   groupHeader: 'Group', priceHeader: 'Stage',
-  columns: ['slug', 'name', 'product_group', 'category', 'kind', 'positioning', 'stage', 'stage_confirmed', 'url', 'logo_url', 'shot_url', 'has_page', 'downloads', 'privacy_policy', 'terms', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', name: '', product_group: 'Omni Apps', category: 'Work & Organisation', kind: '', positioning: '', stage: 'concept', stage_confirmed: false, url: '', logo_url: '', shot_url: '', has_page: false, downloads: [], privacy_policy: '', terms: '', featured: false, status: 'draft', sort_order: 0 }),
-  fromRow: row => ({ downloads: Array.isArray(row?.downloads) ? row.downloads : [], privacy_policy: row?.privacy_policy || '', terms: row?.terms || '' }),
+  columns: ['slug', 'name', 'product_group', 'category', 'kind', 'positioning', 'stage', 'stage_confirmed', 'url', 'logo_url', 'shot_url', 'cover_url', 'cover_alt', 'screenshots', 'has_page', 'downloads', 'privacy_policy', 'terms', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', product_group: 'Omni Apps', category: 'Work & Organisation', kind: '', positioning: '', stage: 'concept', stage_confirmed: false, url: '', logo_url: '', shot_url: '', cover_url: '', cover_alt: '', screenshots: [], has_page: false, downloads: [], privacy_policy: '', terms: '', featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ downloads: Array.isArray(row?.downloads) ? row.downloads : [], screenshots: Array.isArray(row?.screenshots) ? row.screenshots : [], privacy_policy: row?.privacy_policy || '', terms: row?.terms || '' }),
   loadContext: async () => ({
     groups: await distinct('web_products', 'product_group', PRODUCT_GROUPS),
     categories: await distinct('web_products', 'category', APP_CATEGORIES_WEB),
@@ -299,13 +332,14 @@ const websiteProducts = {
     if (!form.positioning.trim()) errors.positioning = 'Add one line on what it is for.';
     if (form.url?.trim() && !isHttpUrl(form.url)) errors.url = 'Start the link with https://';
     if (badLink(form.downloads)) errors.downloads = 'Start every download link with https://';
+    if (cleanShots(form.screenshots).length && !form.has_page) errors.has_page = 'Turn on “Own product page”: the screenshots are shown on it.';
     if ((form.privacy_policy.trim() || form.terms.trim() || cleanLinks(form.downloads).length) && !form.has_page) errors.has_page = 'Turn on “Own product page”: the download buttons and legal pages live on it.';
     return errors;
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), product_group: form.product_group.trim() || 'Omni Apps',
     category: form.product_group === 'Omni Apps' ? form.category.trim() : '', kind: form.kind.trim(), positioning: form.positioning.trim(),
-    stage: form.stage, stage_confirmed: Boolean(form.stage_confirmed), url: nil(form.url), logo_url: nil(form.logo_url), shot_url: nil(form.shot_url), has_page: Boolean(form.has_page),
+    stage: form.stage, stage_confirmed: Boolean(form.stage_confirmed), url: nil(form.url), logo_url: nil(form.logo_url), shot_url: nil(form.shot_url), ...coverPayload(form), screenshots: cleanShots(form.screenshots), has_page: Boolean(form.has_page),
     downloads: cleanLinks(form.downloads), privacy_policy: form.privacy_policy.trim(), terms: form.terms.trim(),
   }),
   Form: ({ form, set, errors, ctx, setTitle, setSlug }) => {
@@ -330,9 +364,19 @@ const websiteProducts = {
         <Field label="Website" error={errors.url} hint="Optional. The live product site."><input type="url" value={form.url || ''} onChange={event => set('url', event.target.value)} placeholder="https://" aria-invalid={!!errors.url} /></Field>
       </section>
       <section className="adm-card">
-        <h2>Images</h2>
+        <h2>Logo</h2>
         <UploadField label="Logo" kind="logo" bucket="covers" value={form.logo_url} onChange={value => set('logo_url', value)} folder={`website/products/${form.slug}`} size={IMAGE_SIZES.logo} />
-        {!isApp && <UploadField label="Screenshot" bucket="covers" value={form.shot_url} onChange={value => set('shot_url', value)} folder={`website/products/${form.slug}`} size={SHOT_SIZE} />}
+        <p className="adm-note">On the card (over the cover) and at the top of the product page, on its own.</p>
+      </section>
+      <CoverCard form={form} set={set} folder={`website/products/${form.slug}`} empty={isApp ? 'No cover? The card shows the logo on the category’s colour instead.' : 'No cover? The card shows the browser screenshot below instead.'} />
+      {!isApp && <section className="adm-card">
+        <h2>Browser screenshot</h2>
+        <UploadField label="Screenshot" bucket="covers" value={form.shot_url} onChange={value => set('shot_url', value)} folder={`website/products/${form.slug}`} size={SHOT_SIZE} />
+      </section>}
+      <section className="adm-card">
+        <h2>Interface screenshots</h2>
+        <p className="adm-note">The app’s screens, shown in a showcase on the product page in this order. Desktop and phone screenshots both work; each is shown whole. The first one leads.</p>
+        <ScreenshotsField value={form.screenshots} onChange={value => set('screenshots', value)} folder={`website/products/${form.slug}/screens`} />
       </section>
       <section className="adm-card">
         <h2>Download and open</h2>
@@ -350,7 +394,7 @@ const websiteProducts = {
     </>;
   },
   Preview: ({ form }) => <div className="adm-preview-card adm-preview-app">
-    <div className="adm-preview-app-top"><span className="adm-preview-logo">{form.logo_url ? <SiteImg src={form.logo_url} alt="" /> : (form.name || 'A').slice(0, 1)}</span><i>{STAGE_LABEL[form.stage]}</i></div>
+    <div className={form.cover_url ? 'adm-preview-app-top has-cover' : 'adm-preview-app-top'}>{form.cover_url && <SiteImg className="adm-preview-cover" src={form.cover_url} alt="" />}<span className="adm-preview-logo">{form.logo_url ? <SiteImg src={form.logo_url} alt="" /> : (form.name || 'A').slice(0, 1)}</span><i>{STAGE_LABEL[form.stage]}</i></div>
     <div className="adm-preview-body"><small>{form.product_group === 'Omni Apps' ? form.category : form.product_group}</small><b>{form.name || 'Untitled product'}</b><p>{form.positioning || 'Positioning appears here.'}</p></div>
     <div className="adm-preview-foot"><span className="adm-preview-btn">{form.has_page ? 'View product' : 'Card only'}</span></div>
   </div>,
