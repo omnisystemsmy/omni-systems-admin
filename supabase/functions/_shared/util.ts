@@ -4,8 +4,8 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 export const env = (name: string, fallback = ''): string => Deno.env.get(name)?.trim() || fallback;
 
 export const SUPABASE_URL = env('SUPABASE_URL');
-export const ADMIN_URL = env('ADMIN_URL', 'https://admin.yusufaiman.me').replace(/\/+$/, '');
-// Providers send the browser back here. Vercel proxies admin.yusufaiman.me/oauth/callback to social-callback
+export const ADMIN_URL = env('ADMIN_URL', 'https://admin.omnisystems.my').replace(/\/+$/, '');
+// Providers send the browser back here. Vercel proxies <admin>/oauth/callback to social-callback
 // (see vercel.json), so every app registers a URL on our own domain.
 export const CALLBACK_URL = env('SOCIAL_CALLBACK_URL', `${ADMIN_URL}/oauth/callback`);
 export const GRAPH_VERSION = env('META_GRAPH_VERSION', 'v24.0');
@@ -17,7 +17,9 @@ export function serviceClient(): SupabaseClient {
   return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-const ALLOWED_ORIGINS = [ADMIN_URL, 'http://localhost:5180', 'http://127.0.0.1:5180'];
+// Where the admin is opened from. A call from any other origin is refused by the browser, silently: keep this in
+// step with the admin's real domain (admin.yusufaiman.me is the old one, kept so a bookmark still works).
+export const ALLOWED_ORIGINS = [...new Set([ADMIN_URL, 'https://admin.omnisystems.my', 'https://admin.yusufaiman.me', 'http://localhost:5180', 'http://127.0.0.1:5180'])];
 
 export function cors(req: Request): Record<string, string> {
   const origin = req.headers.get('origin') || '';

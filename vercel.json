@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/oauth/callback",
-      "destination": "https://uyionvutboouumbliwdo.supabase.co/functions/v1/social-callback"
+      "destination": "https://vxumpkyafpeazqqextka.supabase.co/functions/v1/social-callback"
     },
     {
       "source": "/(.*)",

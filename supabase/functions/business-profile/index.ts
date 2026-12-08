@@ -10,9 +10,9 @@
 //   photos                      → photos on the profile;             photo {url, category} / unphoto {name}
 // Every Google error comes back as { ok: false, setup, error } so the page can say what to do (see _shared/gbp.ts).
 import { API, type Connection, GbpError, REDIRECT_URI, SCOPE, accessToken, client, google, listPlaces, loadConnection } from '../_shared/gbp.ts';
-import { ADMIN_URL, cors, json, randomToken, requireAdmin, serviceClient } from '../_shared/util.ts';
+import { ADMIN_URL, ALLOWED_ORIGINS, cors, json, randomToken, requireAdmin, serviceClient } from '../_shared/util.ts';
 
-const RETURN_ORIGINS = [ADMIN_URL, 'http://localhost:5180', 'http://127.0.0.1:5180'];
+const RETURN_ORIGINS = ALLOWED_ORIGINS;
 const CTA = ['LEARN_MORE', 'BOOK', 'ORDER', 'SHOP', 'SIGN_UP', 'CALL'];
 const CATEGORIES = ['ADDITIONAL', 'COVER', 'PROFILE', 'LOGO', 'EXTERIOR', 'INTERIOR', 'PRODUCT', 'AT_WORK', 'TEAMS'];
 const METRICS = {
