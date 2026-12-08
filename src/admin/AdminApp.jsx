@@ -89,7 +89,7 @@ function useAdminSession() {
   return state;
 }
 
-function Brand() { return <><img src="/logo.png" alt="" /><span>Omni Systems <b>/ admin</b></span></>; }
+function Brand() { return <><img src="/logo.png?v=omni" alt="" /><span>Omni Systems <b>/ admin</b></span></>; }
 
 function LoginView() {
   const [email, setEmail] = useState('');

@@ -5,10 +5,10 @@
 //   /assets/* (file names change with each build): cached after the first load.
 //   Icons and other files: served from the cache, refreshed in the background.
 // Bump VERSION to drop everything cached by an older worker.
-const VERSION = 'admin-v1';
+const VERSION = 'admin-v2'; // v2: the Omni Systems icons replace the old face icons
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(['/', '/manifest.webmanifest', '/icon-192.png'])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(['/', '/manifest.webmanifest?v=omni', '/icon-192.png?v=omni'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
