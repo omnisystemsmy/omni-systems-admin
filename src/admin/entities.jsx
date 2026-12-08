@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { SiteImg, siteAsset } from '../lib/sites';
 import { Field, Segmented, Switch, TagInput, LinesField, UploadField, IMAGE_SIZES, CreatableSelect, isHttpUrl } from './controls';
+import { TECH_GROUPS, TECHNOLOGIES, TECH_NAME } from './technologies';
 
 // Distinct values from a column, merged with sensible defaults, as [value, label] options.
 async function distinct(table, column, defaults) {
@@ -126,7 +127,7 @@ const HUE_HEX = { cyan: '#1FC6C1', blue: '#38B6FF', yellow: '#EDC936', red: '#F1
 const DIV_CODE_RE = /^[A-Z]{2,5}$/;
 
 async function webDivisions() {
-  const { data } = await supabase.from('web_divisions').select('slug, code, name, tab, hue').order('sort_order').order('name');
+  const { data } = await supabase.from('web_divisions').select('slug, code, name, tab, hue, timeline, timeline_note, deliverables, stack, build_options').order('sort_order').order('name');
   return data || [];
 }
 const webDivision = (ctx, slug) => (ctx?.divisions || []).find(d => d.slug === slug);
@@ -141,12 +142,72 @@ function SelectField({ label, value, options, onChange, error, hint }) {
   </Field>;
 }
 
+
+// ---- How a service is delivered: timeline, what the client receives, the stack and the ways to build it ----------
+// On categories and services alike; a service with a field left empty shows its category's (website: data/cms.ts).
+const DELIVERY_COLUMNS = ['timeline', 'timeline_note', 'deliverables', 'stack', 'build_options'];
+const DELIVERY_BLANK = { timeline: '', timeline_note: '', deliverables: [], stack: [], build_options: [] };
+const deliveryFromRow = row => ({
+  timeline: row?.timeline || '', timeline_note: row?.timeline_note || '',
+  deliverables: Array.isArray(row?.deliverables) ? row.deliverables : [], stack: Array.isArray(row?.stack) ? row.stack : [],
+  build_options: Array.isArray(row?.build_options) ? row.build_options : [],
+});
+const cleanOptions = list => (Array.isArray(list) ? list : []).map(o => ({ label: String(o?.label || '').trim(), note: String(o?.note || '').trim() })).filter(o => o.label);
+const deliveryPayload = form => ({
+  timeline: String(form.timeline || '').trim(), timeline_note: String(form.timeline_note || '').trim(),
+  deliverables: form.deliverables || [], stack: form.stack || [], build_options: cleanOptions(form.build_options),
+});
+const BUILD_OPTIONS = { itemsLabel: 'Ways to build it', add: 'Add option', max: 6, fields: [['label', 'Option', 'e.g. Custom code (Next.js)'], ['note', 'What it means for the client', 'Fast, fully yours, nothing to renew or patch. Best for SEO and growth.', true]] };
+const DELIVERABLES_PLACEHOLDER = 'Source code in your own GitHub repository\nHosting, domain and admin accounts in your name\nHandover document with logins and settings\nA short user guide (PDF) and a walkthrough call';
+
+// Pick technologies from omnisystems.my/technology. The order picked is the order shown.
+function StackPicker({ value, onChange }) {
+  const list = value || [];
+  const toggle = slug => onChange(list.includes(slug) ? list.filter(s => s !== slug) : [...list, slug]);
+  return <div className="adm-field"><span>Tech stack</span>
+    {list.length > 0 && <div className="adm-stack-picked">{list.map(slug => <button type="button" key={slug} className="adm-stack-chip is-on" onClick={() => toggle(slug)} aria-label={`Remove ${TECH_NAME[slug] || slug}`}>{TECH_NAME[slug] || slug}<span aria-hidden="true">×</span></button>)}</div>}
+    <div className="adm-stack">
+      {TECH_GROUPS.map(([key, label]) => <div key={key} className="adm-stack-group">
+        <small>{label}</small>
+        <div>{TECHNOLOGIES.filter(t => t.group === key).map(t => <button type="button" key={t.slug} className={list.includes(t.slug) ? 'adm-stack-chip is-on' : 'adm-stack-chip'} aria-pressed={list.includes(t.slug)} onClick={() => toggle(t.slug)}>{t.name}</button>)}</div>
+      </div>)}
+    </div>
+    <small className="adm-hint">From the Technology page. Missing one? Add it to the website's technology list first.</small>
+  </div>;
+}
+
+// `inherit`: the category's values, shown as what an empty field falls back to (services only).
+function DeliveryCards({ form, set, inherit }) {
+  const from = (value, text) => (inherit && value ? `Empty = the category's: ${text}` : '');
+  return <>
+    <section className="adm-card">
+      <h2>Timeline and what the client receives</h2>
+      {inherit && <p className="adm-note">Leave a field empty to use the category's. Fill it in only where this service differs.</p>}
+      <div className="adm-two">
+        <Field label="Estimated timeline" hint={from(inherit?.timeline, inherit?.timeline) || 'Roughly, for the starting scope. e.g. “2 to 4 weeks”.'}><input value={form.timeline} onChange={event => set('timeline', event.target.value)} placeholder={inherit?.timeline || 'e.g. 2 to 4 weeks'} maxLength={40} /></Field>
+        <Field label="What the timeline covers" hint="One line under the timeline."><input value={form.timeline_note} onChange={event => set('timeline_note', event.target.value)} placeholder={inherit?.timeline_note || 'From the signed quotation and complete content to handover.'} maxLength={160} /></Field>
+      </div>
+      <LinesField label="What you receive" value={form.deliverables} onChange={value => set('deliverables', value)} placeholder={DELIVERABLES_PLACEHOLDER}
+        hint={from(inherit?.deliverables?.length, `${inherit?.deliverables?.length} items`) || 'Code, documents, accounts, training: one per line. Only what every project of this kind gets.'} />
+    </section>
+    <section className="adm-card">
+      <h2>How it is built</h2>
+      {inherit && !form.stack?.length && inherit.stack?.length > 0 && <p className="adm-note">Empty = the category's stack: {inherit.stack.map(slug => TECH_NAME[slug] || slug).join(', ')}.</p>}
+      <StackPicker value={form.stack} onChange={value => set('stack', value)} />
+      {inherit && !form.build_options?.length && inherit.build_options?.length > 0 && <p className="adm-note">Empty = the category's options: {inherit.build_options.map(o => o.label).join(', ')}.</p>}
+      <ItemsField config={BUILD_OPTIONS} value={form.build_options || []} onChange={value => set('build_options', value)} />
+      <p className="adm-note">e.g. Custom code, WordPress, PHP (Laravel). Each with one line on what it means for the client: speed, cost, who can edit it, what needs renewing.</p>
+    </section>
+  </>;
+}
+
 // ---- Service categories ----------------------------------------------------
 const websiteCategories = {
   key: 'website-categories', seo: 'web-categories', site: 'website', table: 'web_divisions', label: 'Service categories', singular: 'category', titleKey: 'name',
   groupHeader: 'Colour', priceHeader: 'Tab',
-  columns: ['slug', 'code', 'name', 'tab', 'hue', 'summary', 'notes', 'addons', 'third_party', 'cover_url', 'cover_alt', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', code: '', name: '', tab: '', hue: 'cyan', summary: '', notes: [], addons: [], third_party: [], cover_url: '', cover_alt: '', featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'code', 'name', 'tab', 'hue', 'summary', 'notes', 'addons', 'third_party', 'cover_url', 'cover_alt', ...DELIVERY_COLUMNS, 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', code: '', name: '', tab: '', hue: 'cyan', summary: '', notes: [], addons: [], third_party: [], cover_url: '', cover_alt: '', ...DELIVERY_BLANK, featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: deliveryFromRow,
   validate: form => {
     const errors = commonChecks(form, 'name');
     if (!DIV_CODE_RE.test(form.code.trim())) errors.code = 'Use 2 to 5 capital letters, e.g. WEB.';
@@ -155,7 +216,7 @@ const websiteCategories = {
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), code: form.code.trim(), tab: form.tab.trim() || form.name.trim().replace(/ Development$/, ''), hue: form.hue,
-    summary: form.summary.trim(), notes: form.notes, addons: form.addons, third_party: form.third_party, ...coverPayload(form),
+    summary: form.summary.trim(), notes: form.notes, addons: form.addons, third_party: form.third_party, ...coverPayload(form), ...deliveryPayload(form),
   }),
   Form: ({ form, set, errors, setTitle, setSlug }) => <>
     <section className="adm-card">
@@ -175,6 +236,8 @@ const websiteCategories = {
       <LinesField label="Optional add-ons" value={form.addons} onChange={value => set('addons', value)} placeholder={'Additional pages\nData migration'} hint="Names only, no prices. One per line." />
       <LinesField label="Third-party and recurring costs" value={form.third_party} onChange={value => set('third_party', value)} placeholder={'Domain registration and renewal\nWebsite hosting'} />
     </section>
+    <p className="adm-note">The next two cards are the defaults for every service in this category. A service can override any of them.</p>
+    <DeliveryCards form={form} set={set} />
     <CoverCard form={form} set={set} folder={`website/categories/${form.slug}`} what="category" />
   </>,
   Preview: ({ form }) => <div className="adm-preview-card">
@@ -224,6 +287,7 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
       <Field label="Typical starting scope" error={errors.scope} hint="On the card and at the top of the service page."><textarea rows={3} value={form.scope} onChange={event => set('scope', event.target.value)} aria-invalid={!!errors.scope} /></Field>
       <Field label="Main cost factors" hint="One sentence, separated by commas: “Page count, forms, CMS and integrations.” The page turns it into a list."><textarea rows={3} value={form.factors} onChange={event => set('factors', event.target.value)} /></Field>
     </section>
+    <DeliveryCards form={form} set={set} inherit={webDivision(ctx, form.division)} />
     <CoverCard form={form} set={set} folder={`website/services/${form.slug}`} what="service" />
   </>;
 }
@@ -231,10 +295,11 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
 const websiteServices = {
   key: 'website-services', seo: 'web-services', site: 'website', table: 'web_services', label: 'Services', singular: 'service', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Price',
-  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'scope', 'factors', 'cover_url', 'cover_alt', 'featured', 'status', 'sort_order'],
+  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'scope', 'factors', 'cover_url', 'cover_alt', ...DELIVERY_COLUMNS, 'featured', 'status', 'sort_order'],
+  fromRow: deliveryFromRow,
   blank: ctx => {
     const division = ctx?.divisions?.[0]?.slug || '';
-    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', scope: '', factors: '', cover_url: '', cover_alt: '', featured: false, status: 'draft', sort_order: 0 };
+    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', scope: '', factors: '', cover_url: '', cover_alt: '', ...DELIVERY_BLANK, featured: false, status: 'draft', sort_order: 0 };
   },
   loadContext: async () => {
     const [divisions, codes] = await Promise.all([webDivisions(), supabase.from('web_services').select('code')]);
@@ -252,7 +317,7 @@ const websiteServices = {
   toPayload: form => ({
     ...commonPayload(form, 'name'), code: form.code.trim(), division: form.division,
     price_from: int(form.price_from) || 0, price_to: Math.max(int(form.price_to) || 0, int(form.price_from) || 0),
-    open_ended: Boolean(form.open_ended), basis: form.basis.trim(), scope: form.scope.trim(), factors: form.factors.trim(), ...coverPayload(form),
+    open_ended: Boolean(form.open_ended), basis: form.basis.trim(), scope: form.scope.trim(), factors: form.factors.trim(), ...coverPayload(form), ...deliveryPayload(form),
   }),
   duplicate: (copy, ctx) => ({ ...copy, code: nextWebCode(ctx, copy.division) }),
   Form: WebServiceForm,

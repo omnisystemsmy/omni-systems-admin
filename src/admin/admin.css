@@ -709,3 +709,12 @@
 .adm-preview-app-top .adm-preview-cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .adm-preview-app-top.has-cover .adm-preview-logo { position:absolute; left:12px; bottom:12px; width:48px; height:48px; border-radius:14px; box-shadow:0 6px 18px rgba(0,0,0,.18); }
 .adm-preview-app-top.has-cover .adm-preview-logo img { padding:6px; }
+/* Tech stack picker (services and service categories): chips by group; picked ones repeat on top in the order picked. */
+.adm-stack { display:grid; gap:12px; padding:14px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--bg-subtle); }
+.adm-stack-group small { display:block; margin-bottom:6px; color:var(--fg-3); font-family:var(--font-mono); font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; }
+.adm-stack-group > div, .adm-stack-picked { display:flex; flex-wrap:wrap; gap:6px; }
+.adm-stack-picked { margin-bottom:10px; }
+.adm-stack-chip { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-pill); background:var(--surface); color:var(--fg-2); font:inherit; font-size:13px; cursor:pointer; transition:border-color var(--t-fast) ease, background var(--t-fast) ease, color var(--t-fast) ease; }
+.adm-stack-chip:hover { border-color:var(--fg-3); color:var(--fg); }
+.adm-stack-chip.is-on { border-color:var(--fg); background:var(--fg); color:var(--bg); }
+.adm-stack-chip span { opacity:.6; }
