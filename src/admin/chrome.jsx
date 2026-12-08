@@ -12,7 +12,7 @@ export const NAV_ICONS = {
   'website-services': 'layers', 'website-categories': 'tag', 'website-products': 'star', 'website-portfolio': 'folder', 'website-about': 'globe', 'website-team': 'users',
 };
 export const NAV = [
-  { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid'], ['search', '/search', 'Search', 'search'], ['business', '/business', 'Business', 'briefcase']] },
+  { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid'], ['audience', '/audience', 'Audience', 'users'], ['search', '/search', 'Search', 'search'], ['business', '/business', 'Business', 'briefcase']] },
   { label: 'Blog', items: [['blog', '/blog', 'Articles', 'file'], ['blog-newsletter', '/blog/newsletter', 'Newsletter', 'mail'], ['blog-subscribers', '/blog/subscribers', 'Subscribers', 'users']] },
   { label: 'Social', items: [['social-posts', '/social', 'Posts', 'send'], ['social-calendar', '/social/calendar', 'Calendar', 'calendar'], ['social-accounts', '/social/accounts', 'Accounts', 'users']] },
   ...GROUPS.map(group => ({

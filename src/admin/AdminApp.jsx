@@ -10,6 +10,7 @@ import { ConfirmDialog, Field, Segmented, Switch, Toasts, fmtDate, friendlyError
 import Dashboard from './Dashboard';
 const SearchPage = React.lazy(() => import('./Search'));
 const BusinessPage = React.lazy(() => import('./Business'));
+const AudiencePage = React.lazy(() => import('./Audience'));
 import Social from './social/Social';
 const Blog = React.lazy(() => import('./blog/Blog')); // TipTap is heavy: load it only on /blog
 const Subscribers = React.lazy(() => import('./blog/Subscribers')); // /blog/subscribers: the newsletter list
@@ -507,10 +508,11 @@ export default function AdminApp() {
   const isDashboard = section === 'dashboard';
   const isSearch = section === 'search';
   const isBusiness = section === 'business';
+  const isAudience = section === 'audience';
   const isSocial = section === 'social';
   const isBlog = section === 'blog';
   const entity = ENTITIES[section];
-  useEffect(() => { if (!entity && !isDashboard && !isSearch && !isBusiness && !isSocial && !isBlog && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSearch, isBusiness, isSocial, isBlog, auth.status]);
+  useEffect(() => { if (!entity && !isDashboard && !isSearch && !isBusiness && !isAudience && !isSocial && !isBlog && auth.status === 'admin') navigate('/', { replace: true }); }, [entity, isDashboard, isSearch, isBusiness, isAudience, isSocial, isBlog, auth.status]);
 
   if (auth.status === 'unconfigured') return <Notice title="Supabase is not connected." text="Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the environment, then reload." />;
   if (auth.status === 'loading') return <div className="adm-auth"><div className="adm-loading" aria-busy="true">Loading…</div></div>;
@@ -520,6 +522,7 @@ export default function AdminApp() {
   if (isDashboard) return <AdminShell session={auth.session} entityKey="dashboard"><Dashboard Link={Link} /></AdminShell>;
   if (isSearch) return <AdminShell session={auth.session} entityKey="search"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><SearchPage /></React.Suspense></AdminShell>;
   if (isBusiness) return <AdminShell session={auth.session} entityKey="business"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><BusinessPage /></React.Suspense></AdminShell>;
+  if (isAudience) return <AdminShell session={auth.session} entityKey="audience"><React.Suspense fallback={<div className="adm-loading" aria-busy="true">Loading…</div>}><AudiencePage /></React.Suspense></AdminShell>;
   if (isSocial) {
     const socialKey = id === 'calendar' || id === 'accounts' ? `social-${id}` : 'social-posts';
     return <AdminShell session={auth.session} entityKey={socialKey}><Social view={id} Link={Link} navigate={navigate} /></AdminShell>;
