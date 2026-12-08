@@ -330,6 +330,8 @@ const websiteServices = {
     thumb: row => (row.cover_url ? { img: row.cover_url } : { text: row.code, mono: true }),
     sub: row => `${row.code} · /${row.slug}`,
     group: (row, ctx) => webDivisionName(ctx, row.division),
+    // The short name the website's tabs use (Website, Web Apps…), for the list's tabs.
+    tab: (row, ctx) => { const d = webDivision(ctx, row.division); return d?.tab || d?.name?.replace(/ Development$/, '') || row.division; },
     price: row => ({ kind: 'paid', label: `From ${rm(row.price_from)}` }),
   },
   search: (row, ctx) => `${row.name} ${row.code} ${row.slug} ${webDivisionName(ctx, row.division)} ${row.scope}`,
@@ -467,6 +469,7 @@ const websiteProducts = {
     thumb: row => ({ img: row.logo_url, text: row.name, contain: true }),
     sub: row => (row.has_page ? `/products/${row.slug}` : 'Card only'),
     group: row => (row.product_group === 'Omni Apps' ? `Omni Apps · ${row.category}` : row.product_group),
+    tab: row => (row.product_group === 'Omni Apps' && row.category ? row.category : row.product_group),
     price: row => ({ kind: row.stage === 'live' ? 'free' : 'soon', label: STAGE_LABEL[row.stage] || row.stage }),
   },
   search: row => `${row.name} ${row.slug} ${row.product_group} ${row.category} ${row.kind} ${row.positioning}`,

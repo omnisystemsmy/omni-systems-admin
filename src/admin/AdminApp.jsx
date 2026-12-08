@@ -267,21 +267,79 @@ function Thumb({ thumb }) {
   return <span className={`adm-thumb ${thumb.contain ? 'is-contain' : ''} ${thumb.mono ? 'is-mono' : ''}`}>{thumb.img ? <SiteImg src={thumb.img} alt="" loading="lazy" /> : <span>{thumb.mono ? thumb.text : thumb.text.slice(0, 3)}</span>}</span>;
 }
 
+// A filter or sort control in the list bar, in the website's style: a pill with its title and value that opens a
+// small menu under itself (Escape or a click outside closes it).
+function Picker({ icon, title, value, options, onChange, active }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  const current = options.find(o => o.value === value) || options[0];
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = event => { if (event.key === 'Escape') setOpen(false); };
+    const onDown = event => { if (wrap.current && !wrap.current.contains(event.target)) setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onDown); };
+  }, [open]);
+  return <div className="adm-picker" ref={wrap}>
+    <button type="button" className={`adm-picker-btn${active ? ' is-active' : ''}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <Icon name={icon} /><span className="adm-picker-title">{title}</span><b>{current?.label}</b><Icon name="chevron" />
+    </button>
+    {open && <ul className="adm-picker-menu" role="listbox" aria-label={title}>
+      {options.map(o => <li key={o.value} role="presentation">
+        <button type="button" role="option" aria-selected={o.value === value} onClick={() => { onChange(o.value); setOpen(false); }}>
+          <span>{o.label}</span>{o.count != null && <small>{o.count}</small>}{o.value === value && <Icon name="check" />}
+        </button>
+      </li>)}
+    </ul>}
+  </div>;
+}
+
+const remembered = (key, allowed, fallback) => { try { const v = localStorage.getItem(key); return allowed.includes(v) ? v : fallback; } catch { return fallback; } };
+const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
+const STATUS_OPTIONS = [['all', 'All'], ['published', 'Published'], ['draft', 'Drafts'], ['featured', 'Featured']];
+
 function ListView({ entity }) {
   const [{ rows, loading, error }, reload] = useRows(entity);
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState(() => { const value = new URLSearchParams(window.location.search).get('status'); return ['published', 'draft'].includes(value) ? value : 'all'; });
+  const [status, setStatus] = useState(() => { const value = new URLSearchParams(window.location.search).get('status'); return ['published', 'draft', 'featured'].includes(value) ? value : 'all'; });
+  const [group, setGroup] = useState('all');
+  const [sort, setSort] = useState(() => remembered(`adm-sort:${entity.key}`, ['order', 'updated', 'name', 'price', 'price-desc'], 'order'));
+  const [view, setView] = useState(() => remembered(`adm-view:${entity.key}`, ['list', 'grid'], 'list'));
   const [pendingDelete, setPendingDelete] = useState(null);
   const [busy, setBusy] = useState(false);
   const [ctx, setCtx] = useState({});
   useEffect(() => { let active = true; entity.loadContext?.().then(next => { if (active) setCtx(next); }); return () => { active = false; }; }, [entity]);
   const title = row => row[entity.titleKey];
+  const groupOf = useCallback(row => String((entity.row.tab || entity.row.group)(row, ctx) || 'Other'), [entity, ctx]);
 
+  // Tabs by group (category, product line…), in the order the rows come; only when they actually split the list.
+  const groups = useMemo(() => {
+    const seen = new Map();
+    rows.forEach(r => { const g = groupOf(r); seen.set(g, (seen.get(g) || 0) + 1); });
+    return seen.size >= 2 && seen.size < rows.length ? [...seen.entries()] : [];
+  }, [rows, groupOf]);
+  useEffect(() => { if (group !== 'all' && !groups.some(([g]) => g === group)) setGroup('all'); }, [groups, group]);
+  const hasPrice = rows.some(r => typeof r.price_from === 'number');
+
+  const statusOk = row => status === 'all' || (status === 'featured' ? row.featured : row.status === status);
   const filtered = useMemo(() => {
     const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return rows.filter(row => (status === 'all' || row.status === status) && tokens.every(token => entity.search(row, ctx).toLowerCase().includes(token)));
-  }, [rows, query, status, entity, ctx]);
-  const counts = useMemo(() => ({ all: rows.length, published: rows.filter(r => r.status === 'published').length, draft: rows.filter(r => r.status === 'draft').length }), [rows]);
+    const list = rows.filter(row => statusOk(row) && (group === 'all' || groupOf(row) === group) && tokens.every(token => entity.search(row, ctx).toLowerCase().includes(token)));
+    const by = {
+      updated: (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)),
+      name: (a, b) => String(title(a)).localeCompare(String(title(b))),
+      price: (a, b) => (a.price_from ?? Infinity) - (b.price_from ?? Infinity),
+      'price-desc': (a, b) => (b.price_from ?? -1) - (a.price_from ?? -1),
+    }[sort];
+    return by ? [...list].sort(by) : list;
+  }, [rows, query, status, group, sort, entity, ctx, groupOf]);
+  const counts = useMemo(() => ({ all: rows.length, published: rows.filter(r => r.status === 'published').length, draft: rows.filter(r => r.status === 'draft').length, featured: rows.filter(r => r.featured).length }), [rows]);
+  const sortOptions = [['order', 'Site order'], ['updated', 'Recently updated'], ['name', 'Name, A to Z'], ...(hasPrice ? [['price', 'Price, low to high'], ['price-desc', 'Price, high to low']] : [])].map(([value, label]) => ({ value, label }));
+  const chooseSort = v => { setSort(v); remember(`adm-sort:${entity.key}`, v); };
+  const chooseView = v => { setView(v); remember(`adm-view:${entity.key}`, v); };
+  const filtersOn = status !== 'all' || group !== 'all' || query.trim();
+  const reset = () => { setStatus('all'); setGroup('all'); setQuery(''); };
 
   const duplicate = async row => {
     let copy = Object.fromEntries(columnsOf(entity).map(column => [column, row[column]]));
@@ -307,39 +365,76 @@ function ListView({ entity }) {
     reload();
   };
 
+  const actions = row => <div className="adm-row-actions">
+    <button className="adm-icon-btn" type="button" onClick={() => duplicate(row)} title="Duplicate"><Icon name="copy" /><span className="sr-only">Duplicate {title(row)}</span></button>
+    <button className="adm-icon-btn" type="button" onClick={() => setPendingDelete(row)} title="Delete"><Icon name="trash" /><span className="sr-only">Delete {title(row)}</span></button>
+  </div>;
+  const meta = row => <>{seoOn(entity, row) && <><ScoreBadge score={itemScore(entity.seo, row, ctx)} /> · </>}{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</>;
+  const pill = row => <span className={`adm-pill is-${row.status}`}>{row.status === 'published' ? 'Published' : 'Draft'}</span>;
+
   return <>
     <div className="adm-head">
       <div><span className="eyebrow">{SITES[entity.site].label}</span><h1>{entity.label}</h1></div>
       <Link to={`/${entity.key}/new`} className="button button-primary"><Icon name="plus" /> New {entity.singular}</Link>
     </div>
-    <div className="adm-toolbar">
-      <label className="adm-search"><Icon name="search" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${entity.label.toLowerCase()}…`} aria-label={`Search ${entity.label.toLowerCase()}`} /></label>
-      <div className="adm-seg" role="tablist" aria-label="Status">
-        {[['all', 'All'], ['published', 'Published'], ['draft', 'Drafts']].map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={status === value} className={status === value ? 'active' : ''} onClick={() => setStatus(value)}>{label}<small>{counts[value]}</small></button>)}
+
+    <div className="adm-catbar">
+      {groups.length > 0 && <ul className="adm-tabs" aria-label={`Filter ${entity.label.toLowerCase()} by ${entity.groupHeader?.toLowerCase() || 'group'}`}>
+        {[['all', rows.length], ...groups].map(([g, n]) => <li key={g}><button type="button" className="adm-tab" aria-pressed={group === g} onClick={() => setGroup(g)}>{g === 'all' ? 'All' : g}<small>{n}</small></button></li>)}
+      </ul>}
+      <div className="adm-catbar-tools">
+        <label className="adm-search"><Icon name="search" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${entity.label.toLowerCase()}…`} aria-label={`Search ${entity.label.toLowerCase()}`} /></label>
+        <Picker icon="sliders" title="Status" value={status} active={status !== 'all'} onChange={setStatus} options={STATUS_OPTIONS.filter(([v]) => v !== 'featured' || counts.featured).map(([value, label]) => ({ value, label, count: counts[value] }))} />
+        <Picker icon="sort" title="Sort" value={sort} active={sort !== 'order'} onChange={chooseSort} options={sortOptions} />
+        <div className="adm-viewtoggle" role="group" aria-label="Layout">
+          {[['list', 'list', 'List view'], ['grid', 'grid', 'Grid view']].map(([v, icon, label]) => <button key={v} type="button" aria-pressed={view === v} aria-label={label} title={label} onClick={() => chooseView(v)}><Icon name={icon} /></button>)}
+        </div>
       </div>
+    </div>
+
+    <div className="adm-showing">
+      <p aria-live="polite">Showing <b>{filtered.length}</b> of {rows.length} {entity.label.toLowerCase()}</p>
+      {group !== 'all' && <button type="button" className="adm-chip" onClick={() => setGroup('all')} aria-label={`Clear filter: ${group}`}>{group}<Icon name="close" /></button>}
+      {status !== 'all' && <button type="button" className="adm-chip" onClick={() => setStatus('all')} aria-label="Clear status filter">{STATUS_OPTIONS.find(([v]) => v === status)?.[1]}<Icon name="close" /></button>}
     </div>
 
     {error && <div className="adm-banner is-error"><span>{error}</span><button className="button button-secondary" type="button" onClick={reload}>Try again</button></div>}
     {loading ? <div className="adm-list">{Array.from({ length: 6 }, (_, i) => <div className="adm-row adm-skeleton" key={i}><span /><span /><span /></div>)}</div>
-      : filtered.length ? <div className="adm-list" role="list">
+      : !filtered.length ? <div className="adm-empty"><h2>{rows.length ? 'Nothing matches.' : `No ${entity.label.toLowerCase()} yet.`}</h2><p>{rows.length ? 'Try a different search, tab or status.' : `Add your first ${entity.singular} to see it here.`}</p>
+        {rows.length ? filtersOn && <button className="button button-secondary" type="button" onClick={reset}>Show all</button> : <Link to={`/${entity.key}/new`} className="button button-primary"><Icon name="plus" /> New {entity.singular}</Link>}</div>
+      : view === 'grid' ? <ul className="adm-cards" key={`${group}-${status}-${sort}`}>
+        {filtered.map(row => {
+          const price = entity.row.price(row, ctx);
+          const thumb = entity.row.thumb(row);
+          return <li className="adm-card-item" key={row.id}>
+            <Link to={`/${entity.key}/${row.id}`} className={`adm-card-media${thumb.contain ? ' is-contain' : ''}${thumb.img ? '' : ' is-empty'}`} tabIndex={-1} aria-hidden="true">
+              {thumb.img ? <SiteImg src={thumb.img} alt="" loading="lazy" /> : <span className={thumb.mono ? '' : 'is-name'}>{thumb.text}</span>}
+            </Link>
+            <div className="adm-card-body">
+              <small className="adm-card-group">{entity.row.group(row, ctx)}</small>
+              <Link to={`/${entity.key}/${row.id}`} className="adm-card-title">{title(row)}</Link>
+              <small className="adm-card-meta">{meta(row)}</small>
+              <div className="adm-card-foot"><span className={`adm-price is-${price.kind}`}>{price.label}</span>{pill(row)}</div>
+            </div>
+            {actions(row)}
+          </li>;
+        })}
+      </ul>
+      : <div className="adm-list" role="list" key={`${group}-${status}-${sort}`}>
         <div className="adm-row adm-row-head" aria-hidden="true"><span /><span>Name</span><span>{entity.groupHeader}</span><span>{entity.priceHeader}</span><span>Status</span><span>Updated</span><span /></div>
         {filtered.map(row => {
-          const price = entity.row.price(row);
+          const price = entity.row.price(row, ctx);
           return <div className="adm-row" role="listitem" key={row.id}>
             <Link to={`/${entity.key}/${row.id}`} className="adm-thumb-link" tabIndex={-1} aria-hidden="true"><Thumb thumb={entity.row.thumb(row)} /></Link>
-            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{seoOn(entity, row) && <><ScoreBadge score={itemScore(entity.seo, row, ctx)} /> · </>}{row.featured && <><Icon name="star" /> Featured · </>}{entity.row.sub(row)}</small></div>
+            <div className="adm-row-title"><Link to={`/${entity.key}/${row.id}`}>{title(row)}</Link><small>{meta(row)}</small></div>
             <span className="adm-cell-muted">{entity.row.group(row, ctx)}</span>
             <span className={`adm-price is-${price.kind}`}>{price.label}</span>
-            <span><span className={`adm-pill is-${row.status}`}>{row.status === 'published' ? 'Published' : 'Draft'}</span></span>
+            <span>{pill(row)}</span>
             <span className="adm-cell-muted adm-hide-sm">{fmtDate(row.updated_at)}</span>
-            <div className="adm-row-actions">
-              <button className="adm-icon-btn" type="button" onClick={() => duplicate(row)} title="Duplicate"><Icon name="copy" /><span className="sr-only">Duplicate {title(row)}</span></button>
-              <button className="adm-icon-btn" type="button" onClick={() => setPendingDelete(row)} title="Delete"><Icon name="trash" /><span className="sr-only">Delete {title(row)}</span></button>
-            </div>
+            {actions(row)}
           </div>;
         })}
-      </div>
-      : <div className="adm-empty"><h2>{rows.length ? 'Nothing matches.' : `No ${entity.label.toLowerCase()} yet.`}</h2><p>{rows.length ? 'Try a different search or status.' : `Add your first ${entity.singular} to see it here.`}</p>{!rows.length && <Link to={`/${entity.key}/new`} className="button button-primary"><Icon name="plus" /> New {entity.singular}</Link>}</div>}
+      </div>}
 
     {pendingDelete && <ConfirmDialog title={`Delete “${title(pendingDelete)}”?`} text={`It will be removed from the ${SITES[entity.site].label.toLowerCase()} straight away. This cannot be undone.`} onConfirm={remove} onCancel={() => setPendingDelete(null)} busy={busy} />}
   </>;
