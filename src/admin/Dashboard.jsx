@@ -9,7 +9,10 @@ import { ENTITIES, GROUPS } from './entities';
 import { SITES } from '../lib/sites';
 import { friendlyError } from './controls';
 
-const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
+const RANGES = [[1, '1 day'], [7, '7 days'], [30, '30 days'], [90, '90 days']];
+// How a range reads in a sentence: 1 is today (since midnight), compared with yesterday.
+const inRange = days => (days === 1 ? 'today' : `in the last ${days} days`);
+const rangeChip = days => (days === 1 ? 'Today' : `${days} days`);
 const EVENT_LABEL = {
   page_view: 'Viewed', download: 'Downloaded', buy_click: 'Clicked buy', app_open: 'Opened app', enquiry_click: 'WhatsApp enquiry',
   resume_download: 'Downloaded resume', contact_submit: 'Sent contact form', outbound_click: 'Opened link',
@@ -29,6 +32,12 @@ export const nf = new Intl.NumberFormat('en-MY');
 export const compact = n => (n >= 10000 ? new Intl.NumberFormat('en-MY', { notation: 'compact', maximumFractionDigits: 1 }).format(n) : nf.format(n));
 const shortDate = value => new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short' }).format(new Date(value));
 const longDate = value => new Intl.DateTimeFormat('en-MY', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value));
+const shortHour = value => new Intl.DateTimeFormat('en-MY', { hour: 'numeric', hour12: true, timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(value)).replace(/\s/g, '').toLowerCase();
+const longHour = value => {
+  const from = new Date(value);
+  const f = d => new Intl.DateTimeFormat('en-MY', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kuala_Lumpur' }).format(d);
+  return `Today, ${f(from)} to ${f(new Date(from.getTime() + 3600000))}`;
+};
 const timeOf = value => new Intl.DateTimeFormat('en-MY', { hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 const plural = (n, word, many = `${word}s`) => `${nf.format(n)} ${n === 1 ? word : many}`;
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
@@ -95,11 +104,12 @@ function counters(stats) {
 // ---------------------------------------------------------------------------
 export function Delta({ now, before, days }) {
   if (!before && !now) return <span className="dash-delta">No data yet</span>;
-  if (!before) return <span className="dash-delta">New in {days} days</span>;
+  const previous = days === 1 ? 'yesterday' : `previous ${days} days`;
+  if (!before) return <span className="dash-delta">{days === 1 ? 'New today' : `New in ${days} days`}</span>;
   const change = Math.round(((now - before) / before) * 100);
-  if (!change) return <span className="dash-delta">Same as previous {days} days</span>;
-  return <span className={`dash-delta ${change > 0 ? 'is-up' : 'is-down'}`} title={`${nf.format(before)} in the previous ${days} days`}>
-    <Icon name="arrow" /><b>{Math.abs(change)}%</b><span className="dash-delta-vs"> vs previous {days} days</span>
+  if (!change) return <span className="dash-delta">Same as {previous}</span>;
+  return <span className={`dash-delta ${change > 0 ? 'is-up' : 'is-down'}`} title={`${nf.format(before)} ${days === 1 ? 'yesterday' : `in the previous ${days} days`}`}>
+    <Icon name="arrow" /><b>{Math.abs(change)}%</b><span className="dash-delta-vs"> vs {previous}</span>
   </span>;
 }
 
@@ -146,7 +156,9 @@ function columnPath(x, y, w, h, round) {
 }
 
 // Page views per day, stacked by site in SERIES order (first = ink at the base), a 2px surface gap between.
-function TrafficChart({ daily, keys }) {
+function TrafficChart({ daily, keys, hourly = false }) {
+  const short = hourly ? shortHour : shortDate;
+  const long = hourly ? longHour : longDate;
   const [ref, width] = useWidth();
   const [active, setActive] = useState(null);
   const height = 270; const left = 34; const right = 4; const top = 12; const bottom = 26;
@@ -169,7 +181,7 @@ function TrafficChart({ daily, keys }) {
 
   return <div className="dash-chart" ref={ref}>
     {width > 0 && <svg width={width} height={height} role="img" tabIndex={0} onKeyDown={onKey} onBlur={() => setActive(null)} onMouseLeave={() => setActive(null)}
-      aria-label={`Page views per day, ${keys.map(k => SITE_LABEL[k].toLowerCase()).join(' and ')}. Highest ${nf.format(max)} in a day. Use the arrow keys to read each day.`}>
+      aria-label={`Page views per ${hourly ? 'hour' : 'day'}, ${keys.map(k => SITE_LABEL[k].toLowerCase()).join(' and ')}. Highest ${nf.format(max)} in ${hourly ? 'an hour' : 'a day'}. Use the arrow keys to read each ${hourly ? 'hour' : 'day'}.`}>
       {ticks.map(v => <g key={v}>
         <line x1={left} x2={width - right} y1={y(v)} y2={y(v)} className={v === 0 ? 'dash-baseline' : 'dash-grid'} />
         <text x={left - 8} y={y(v)} dy="0.32em" textAnchor="end" className="dash-tick">{compact(v)}</text>
@@ -187,13 +199,13 @@ function TrafficChart({ daily, keys }) {
         return <g key={d.day}>
           {active === i && <rect x={left + i * slot} y={top} width={slot} height={plotH} className="dash-hover" />}
           {bars}
-          {i % every === 0 && <text x={left + i * slot + slot / 2} y={height - 6} textAnchor="middle" className="dash-tick">{shortDate(d.day)}</text>}
+          {i % every === 0 && <text x={left + i * slot + slot / 2} y={height - 6} textAnchor="middle" className="dash-tick">{short(d.day)}</text>}
           <rect x={left + i * slot} y={top} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setActive(i)} />
         </g>;
       })}
     </svg>}
     {current && <div className="dash-tip" role="status" style={{ left: Math.min(Math.max(left + active * slot + slot / 2, 90), width - 90) }}>
-      <span className="dash-tip-date">{longDate(current.day)}</span>
+      <span className="dash-tip-date">{long(current.day)}</span>
       {keys.map((k, n) => <span key={k}><i className={`is-s${n}`} />{keys.length > 1 ? SITE_LABEL[k] : 'Page views'}<b>{nf.format(current[k] || 0)}</b></span>)}
       <span className="dash-tip-foot">{plural(current.visitors, 'visitor')}</span>
     </div>}
@@ -216,16 +228,18 @@ function Empty({ children }) { return <p className="dash-empty">{children}</p>; 
 function Traffic({ stats, c, days }) {
   const [table, setTable] = useState(false);
   const any = c.views.now > 0;
-  const keys = seriesIn(stats.daily);
-  return <Card id="dash-traffic" title="Traffic" className="dash-span-2" aside={<span className="dash-chip">Page views · {days} days</span>}>
+  const hourly = days === 1 && Array.isArray(stats.hourly) && stats.hourly.length > 0;
+  const series = hourly ? stats.hourly : stats.daily;
+  const keys = seriesIn(series);
+  return <Card id="dash-traffic" title="Traffic" className="dash-span-2" aside={<span className="dash-chip">Page views · {hourly ? 'today, by hour' : rangeChip(days)}</span>}>
     <div className="dash-legend">
       {keys.map((k, n) => <div key={k}><span className={`dash-swatch is-s${n}`} /><strong>{compact(c.siteViews[k].now)}</strong><span>{keys.length > 1 ? `${SITE_LABEL[k]} views` : 'Page views'}</span></div>)}
     </div>
-    {any ? <TrafficChart daily={stats.daily} keys={keys} /> : <Empty>No page views in the last {days} days yet. They appear here as soon as someone opens omnisystems.my.</Empty>}
+    {any ? <TrafficChart daily={series} keys={keys} hourly={hourly} /> : <Empty>No page views {inRange(days)} yet. They appear here as soon as someone opens omnisystems.my.</Empty>}
     {any && <div className="dash-table-toggle">
       <button type="button" className="dash-link-btn" onClick={() => setTable(!table)} aria-expanded={table}>{table ? 'Hide table' : 'Show as table'}</button>
-      {table && <div className="dash-table-wrap is-scroll"><table className="dash-table"><thead><tr><th scope="col">Day</th>{keys.map(k => <th key={k} scope="col" className="dash-num">{keys.length > 1 ? SITE_LABEL[k] : 'Page views'}</th>)}<th scope="col" className="dash-num">Visitors</th></tr></thead>
-        <tbody>{[...stats.daily].reverse().map(d => <tr key={d.day}><td>{longDate(d.day)}</td>{keys.map(k => <td key={k}>{nf.format(d[k] || 0)}</td>)}<td>{nf.format(d.visitors)}</td></tr>)}</tbody></table></div>}
+      {table && <div className="dash-table-wrap is-scroll"><table className="dash-table"><thead><tr><th scope="col">{hourly ? 'Hour' : 'Day'}</th>{keys.map(k => <th key={k} scope="col" className="dash-num">{keys.length > 1 ? SITE_LABEL[k] : 'Page views'}</th>)}<th scope="col" className="dash-num">Visitors</th></tr></thead>
+        <tbody>{[...series].reverse().map(d => <tr key={d.day}><td>{hourly ? longHour(d.day) : longDate(d.day)}</td>{keys.map(k => <td key={k}>{nf.format(d[k] || 0)}</td>)}<td>{nf.format(d.visitors)}</td></tr>)}</tbody></table></div>}
     </div>}
   </Card>;
 }
@@ -234,7 +248,7 @@ function Audience({ stats, days }) {
   const sources = stats.sources.map(s => ({ label: s.source, value: Number(s.visits) }));
   const devices = ['mobile', 'tablet', 'desktop'].map(key => ({ key, value: Number(stats.devices?.[key] || 0) }));
   const totalDevices = devices.reduce((sum, d) => sum + d.value, 0);
-  return <Card id="dash-audience" title="Where visitors come from" aside={<span className="dash-chip">{days} days</span>}>
+  return <Card id="dash-audience" title="Where visitors come from" aside={<span className="dash-chip">{rangeChip(days)}</span>}>
     {sources.length ? <RankBars rows={sources} /> : <Empty>No visits recorded yet.</Empty>}
     <div className="dash-devices">
       <span className="dash-label">Devices</span>
@@ -381,7 +395,7 @@ export default function Dashboard({ Link }) {
     {contentError && <div className="adm-banner is-error"><span>{contentError}</span><button className="button button-secondary" type="button" onClick={reloadContent}>Try again</button></div>}
 
     {ready ? <div className={statsLoading ? 'dash-stale' : ''}>
-      <ul className="dash-kpis" aria-label={`Last ${days} days`}>
+      <ul className="dash-kpis" aria-label={days === 1 ? 'Today' : `Last ${days} days`}>
         <Kpi dark icon="users" label="Visitors" value={c.visitors.now} pair={c.visitors} days={days} />
         <Kpi icon="eye" label="Page views" value={c.views.now} pair={c.views} days={days} />
         <Kpi icon="message" label="WhatsApp, calls, email" value={c.whatsapp.now} pair={c.whatsapp} days={days} />
