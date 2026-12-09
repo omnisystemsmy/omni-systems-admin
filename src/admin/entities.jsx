@@ -407,16 +407,17 @@ const cleanShots = list => (Array.isArray(list) ? list : [])
   .filter(s => s.url);
 
 // The app's interface screenshots: an upload and a description each, with their pixel size recorded for the site.
-function ScreenshotsField({ value, onChange, folder }) {
+// The labels change for the portfolio's gallery, where the description is the caption under each photo.
+function ScreenshotsField({ value, onChange, folder, label = 'Screenshots', itemLabel = 'Screenshot', add = 'Add screenshot', caption = 'What it shows', hint = 'One short line, e.g. “The task board, grouped by project”. Shown under the image and read by screen readers.', size = SCREEN_SIZE, max = 12, captionMax = 160, longCaption = false }) {
   const list = Array.isArray(value) ? value : [];
   // Sizes arrive after the image loads, so patch the latest list, not the one from that render.
   const latest = useRef(list);
   latest.current = list;
-  const update = (index, patch) => onChange(latest.current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-  const move = (index, step) => { const next = [...list]; const [item] = next.splice(index, 1); next.splice(index + step, 0, item); onChange(next); };
+  const update = (index, patch) => onChange(latest.current.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
+  const move = (index, step) => { const next = [...list]; const [entry] = next.splice(index, 1); next.splice(index + step, 0, entry); onChange(next); };
   return <div className="adm-items">
-    <div className="adm-items-head"><span>Screenshots</span><small>{list.length} of 12</small></div>
-    {list.map((item, index) => <div className="adm-item" key={index}>
+    <div className="adm-items-head"><span>{label}</span><small>{list.length} of {max}</small></div>
+    {list.map((entry, index) => <div className="adm-item" key={index}>
       <div className="adm-item-bar">
         <b>{String(index + 1).padStart(2, '0')}</b>
         <button type="button" onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move up">↑</button>
@@ -424,14 +425,16 @@ function ScreenshotsField({ value, onChange, folder }) {
         <button type="button" onClick={() => onChange(list.filter((_, i) => i !== index))} aria-label="Remove">Remove</button>
       </div>
       <div className="adm-item-fields">
-        <div className="adm-item-long"><UploadField label="Screenshot" bucket="covers" value={item.url || ''} onChange={url => update(index, { url, width: null, height: null })} folder={folder} size={SCREEN_SIZE} /></div>
-        <ImageSize url={item.url} onSize={(width, height) => { if (item.width !== width || item.height !== height) update(index, { width, height }); }} />
-        <Field label="What it shows" className="adm-item-long" hint="One short line, e.g. “The task board, grouped by project”. Shown under the image and read by screen readers.">
-          <input value={item.alt || ''} onChange={event => update(index, { alt: event.target.value })} maxLength={160} />
+        <div className="adm-item-long"><UploadField label={itemLabel} bucket="covers" value={entry.url || ''} onChange={url => update(index, { url, width: null, height: null })} folder={folder} size={size} /></div>
+        <ImageSize url={entry.url} onSize={(width, height) => { if (entry.width !== width || entry.height !== height) update(index, { width, height }); }} />
+        <Field label={caption} className="adm-item-long" hint={hint}>
+          {longCaption
+            ? <textarea rows={2} value={entry.alt || ''} onChange={event => update(index, { alt: event.target.value })} maxLength={captionMax} />
+            : <input value={entry.alt || ''} onChange={event => update(index, { alt: event.target.value })} maxLength={captionMax} />}
         </Field>
       </div>
     </div>)}
-    <button className="button button-secondary adm-items-add" type="button" disabled={list.length >= 12} onClick={() => onChange([...list, { url: '', alt: '' }])}>+ Add screenshot</button>
+    <button className="button button-secondary adm-items-add" type="button" disabled={list.length >= max} onClick={() => onChange([...list, { url: '', alt: '' }])}>+ {add}</button>
   </div>;
 }
 // Where a product can be downloaded or opened. The website shows a button for each (components/products/DownloadButtons.tsx).
@@ -556,9 +559,11 @@ function ImageSize({ url, onSize }) {
 const websitePortfolio = {
   key: 'website-portfolio', seo: 'web-projects', site: 'website', table: 'web_projects', label: 'Portfolio', singular: 'project', titleKey: 'name',
   groupHeader: 'Kind', priceHeader: 'Category',
-  columns: ['slug', 'name', 'kind', 'client', 'division', 'services', 'summary', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'featured', 'status', 'sort_order'],
-  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', services: [], summary: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'name', 'kind', 'client', 'division', 'services', 'summary', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'video_url', 'gallery', 'featured', 'status', 'sort_order'],
+  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', services: [], summary: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, video_url: '', gallery: [], featured: false, status: 'draft', sort_order: 0 }),
   fromRow: row => ({
+    video_url: row?.video_url || '',
+    gallery: Array.isArray(row?.gallery) ? row.gallery : [],
     links: Array.isArray(row?.links) ? row.links : [],
     services: cleanProjectServices(row?.services),
     // Older rows saved the stack as names ("Next.js"): match them to the picker's slugs, keep the rest as typed.
@@ -581,6 +586,7 @@ const websitePortfolio = {
     links: form.links.map(l => ({ href: String(l.href || '').trim(), label: String(l.label || '').trim() || String(l.href || '').replace(/^https?:\/\//, '') })).filter(l => l.href),
     image_url: nil(form.image_url), image_alt: form.image_url ? form.image_alt.trim() : '',
     image_width: form.image_url ? int(form.image_width) : null, image_height: form.image_url ? int(form.image_height) : null,
+    video_url: nil(form.video_url), gallery: cleanShots(form.gallery),
   }),
   Form: ({ form, set, setForm, errors, ctx, setTitle, setSlug }) => <>
     <section className="adm-card">
@@ -613,11 +619,25 @@ const websitePortfolio = {
       <p className="adm-note">Each link is a button at the top of the project page. The first one is the main button.</p>
     </section>
     <section className="adm-card">
-      <h2>Image</h2>
+      <h2>Cover image</h2>
+      <p className="adm-note">The card's thumbnail and the large image at the top of the project page.</p>
       <UploadField label="Project image" bucket="covers" value={form.image_url} onChange={value => set('image_url', value)} folder={`website/portfolio/${form.slug}`} size={IMAGE_SIZES.wideCover} />
       <ImageSize url={form.image_url} onSize={(w, h) => setForm(f => (f.image_width === w && f.image_height === h ? f : { ...f, image_width: w, image_height: h }))} />
       {form.image_url && <Field label="Image description" hint="What the image shows, for screen readers and Google."><input value={form.image_alt} onChange={event => set('image_alt', event.target.value)} maxLength={200} /></Field>}
       {!form.image_url && <p className="adm-note">No image? The page shows a cover in the category's colour instead.</p>}
+    </section>
+    <section className="adm-card">
+      <h2>Video preview</h2>
+      <p className="adm-note">A short clip, silent and looping, that plays on the portfolio card while a visitor hovers over it (or presses and holds it on a phone). The cover image shows until it plays. 5 to 15 seconds of the project in use works best; it is muted, so no audio is needed.</p>
+      <UploadField label="Preview clip" kind="video" bucket="videos" value={form.video_url} onChange={value => set('video_url', value)} folder={`website/portfolio/${form.slug || 'new'}`} />
+      {form.video_url && !form.image_url && <p className="adm-note">Add a cover image too: the card shows it until the clip plays.</p>}
+    </section>
+    <section className="adm-card">
+      <h2>Showcase photos</h2>
+      <p className="adm-note">Screenshots of the project's pages, in a carousel on the project page in this order, each with its caption underneath. Shown whole, never cropped, so desktop and phone screens both work.</p>
+      <ScreenshotsField value={form.gallery} onChange={value => set('gallery', value)} folder={`website/portfolio/${form.slug || 'new'}/gallery`}
+        label="Photos" itemLabel="Photo" add="Add photo" caption="Caption" hint="What this page or screen is and what it does, e.g. “Booking form: the customer picks a service, a time and pays a deposit.” Shown under the photo and read by screen readers."
+        size={IMAGE_SIZES.gallery} max={20} captionMax={240} longCaption />
     </section>
   </>,
   Preview: ({ form, ctx }) => <div className="adm-preview-card">

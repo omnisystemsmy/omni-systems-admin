@@ -183,6 +183,7 @@ export function LinesField({ label, value, onChange, placeholder, hint = 'One it
 const LIMITS = {
   covers: { size: 5 * 1024 * 1024, types: ['image/png', 'image/jpeg', 'image/webp', 'image/avif'], hint: 'PNG, JPG, WebP or AVIF, up to 5 MB' },
   downloads: { size: 50 * 1024 * 1024, types: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'], hint: 'PDF or image, up to 50 MB' },
+  videos: { size: 50 * 1024 * 1024, types: ['video/mp4', 'video/webm'], hint: 'MP4 or WebM, up to 50 MB' },
 };
 
 export async function uploadFile(bucket, file, folder) {
@@ -255,9 +256,10 @@ export function UploadField({ label, bucket, value, onChange, folder, kind = 'im
     <div className={`adm-drop ${over ? 'is-over' : ''} ${value ? 'has-value' : ''} is-${kind}`}
       onDragOver={event => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={event => { event.preventDefault(); setOver(false); handle(event.dataTransfer.files?.[0]); }}>
-      {value && kind !== 'file' && <SiteImg src={value} alt="" onLoad={event => setNatural({ src: value, w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />}
+      {value && kind === 'video' && <video src={value} muted loop playsInline autoPlay controls={false} aria-hidden="true" />}
+      {value && kind !== 'file' && kind !== 'video' && <SiteImg src={value} alt="" onLoad={event => setNatural({ src: value, w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />}
       {value && kind === 'file' && <div className="adm-file"><Icon name="file" /><span>{fileName}</span></div>}
-      {!value && <div className="adm-drop-empty"><Icon name={kind === 'file' ? 'upload' : 'image'} /><b>{busy ? 'Uploading…' : 'Drop a file or browse'}</b><small>{LIMITS[bucket].hint}</small></div>}
+      {!value && <div className="adm-drop-empty"><Icon name={kind === 'image' || kind === 'logo' ? 'image' : 'upload'} /><b>{busy ? 'Uploading…' : 'Drop a file or browse'}</b><small>{LIMITS[bucket].hint}</small></div>}
       <div className="adm-drop-actions">
         <button className="button button-secondary" type="button" onClick={() => inputRef.current?.click()} disabled={busy}><Icon name="upload" /> {busy ? 'Uploading…' : value ? 'Replace' : 'Browse'}</button>
         {value && <button className="button button-secondary" type="button" onClick={() => onChange('')} disabled={busy}>Remove</button>}

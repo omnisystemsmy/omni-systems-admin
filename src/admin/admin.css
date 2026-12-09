@@ -722,6 +722,7 @@
 .adm-stack-chip.is-on.is-custom { border-color:var(--fg-3); background:var(--surface); color:var(--fg); }
 .adm-stack-dot { display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; vertical-align:1px; }
 .adm-stack-custom { display:flex; gap:8px; }
+.adm-drop.is-video video { display:block; width:100%; max-height:320px; border-radius:var(--r-md); background:#000; object-fit:contain; }
 .adm-stack-custom input { flex:1; min-width:0; height:36px; }
 .adm-stack-custom .button { height:36px; flex-shrink:0; }
 /* Dashboard → Where visitors are: the States / Cities / Countries switch under the card title. */
