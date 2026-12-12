@@ -773,10 +773,77 @@ const websiteTeam = {
   publicPath: () => '/about#team',
 };
 
+// ---- Reviews -------------------------------------------------------------------
+// Real feedback from real clients, shown as a sliding row of review cards on the home page. A review goes live
+// only with the client's agreement (consent), which the database also enforces. The section stays hidden until
+// one is live. Never write a review for a client or change their words beyond fixing typos.
+const PHOTO_SIZE = { ratio: [1, 1], size: [400, 400], min: 120, note: 'Square, the face in the middle. Shown small in a circle. Only with the client\'s permission.' };
+const STARS = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+const websiteTestimonials = {
+  key: 'website-testimonials', site: 'website', table: 'web_testimonials', label: 'Reviews', singular: 'review', titleKey: 'name',
+  groupHeader: 'Service', priceHeader: 'Rating',
+  columns: ['slug', 'name', 'role', 'company', 'service', 'rating', 'body', 'photo_url', 'reviewed_on', 'source', 'source_url', 'consent', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', role: '', company: '', service: '', rating: 5, body: '', photo_url: '', reviewed_on: new Date().toISOString().slice(0, 10), source: 'direct', source_url: '', consent: false, featured: false, status: 'draft', sort_order: 0 }),
+  fromRow: row => ({ rating: row?.rating || 5, reviewed_on: row?.reviewed_on || '', source: row?.source || 'direct', consent: Boolean(row?.consent) }),
+  validate: form => {
+    const errors = commonChecks(form, 'name');
+    if (!form.body.trim()) errors.body = 'Add the client\'s review, in their own words.';
+    if (form.source === 'google' && form.source_url.trim() && !isHttpUrl(form.source_url.trim())) errors.source_url = 'Start the link with https://';
+    if (form.status === 'published' && !form.consent) errors.consent = 'Tick this once the client has agreed, before the review goes live.';
+    return errors;
+  },
+  toPayload: form => ({ ...commonPayload(form, 'name'), role: form.role.trim(), company: form.company.trim(), service: form.service.trim(), rating: Math.min(5, Math.max(1, int(form.rating) || 5)), body: form.body.trim(), photo_url: nil(form.photo_url), reviewed_on: nil(form.reviewed_on), source: form.source, source_url: form.source === 'google' ? nil(form.source_url) : null, consent: Boolean(form.consent) }),
+  Form: ({ form, set, errors, setTitle, setSlug }) => <>
+    <section className="adm-card">
+      <h2>Client</h2>
+      <p className="adm-note">Only real feedback from a real client, in their own words. Fix typos only.</p>
+      <TitleSlug label="Name" placeholder="e.g. Aina Rahman" titleKey="name" prefix="Home · reviews · " {...{ form, errors, setTitle, setSlug }} />
+      <div className="adm-two">
+        <Field label="Role (optional)"><input value={form.role} onChange={event => set('role', event.target.value)} placeholder="e.g. Owner" maxLength={120} /></Field>
+        <Field label="Company (optional)"><input value={form.company} onChange={event => set('company', event.target.value)} placeholder="e.g. Klinik Aina" maxLength={160} /></Field>
+      </div>
+      <Field label="Service (optional)" hint="What we built for them, e.g. Booking & Appointment System."><input value={form.service} onChange={event => set('service', event.target.value)} maxLength={160} /></Field>
+    </section>
+    <section className="adm-card">
+      <h2>Review</h2>
+      <Segmented label="Rating" value={String(form.rating)} onChange={value => set('rating', Number(value))} options={[5, 4, 3, 2, 1].map(n => [String(n), STARS(n)])} />
+      <Field label="Review" error={errors.body} hint={`${form.body.length}/1200`}><textarea rows={7} value={form.body} onChange={event => set('body', event.target.value)} maxLength={1200} aria-invalid={!!errors.body} /></Field>
+      <div className="adm-two">
+        <Field label="Date of the review"><input type="date" value={form.reviewed_on || ''} onChange={event => set('reviewed_on', event.target.value)} /></Field>
+        <Segmented label="Where it came from" value={form.source} onChange={value => set('source', value)} options={[['direct', 'Sent to us'], ['google', 'Google review']]} />
+      </div>
+      {form.source === 'google' && <Field label="Link to the review on Google (optional)" error={errors.source_url}><input value={form.source_url} onChange={event => set('source_url', event.target.value)} placeholder="https://g.co/kgs/…" aria-invalid={!!errors.source_url} /></Field>}
+    </section>
+    <section className="adm-card">
+      <h2>Photo</h2>
+      <UploadField label="Client photo (optional)" kind="logo" bucket="covers" value={form.photo_url} onChange={value => set('photo_url', value)} folder={`website/reviews/${form.slug}`} size={PHOTO_SIZE} />
+      <p className="adm-note">Without a photo the card shows the client's initials.</p>
+    </section>
+    <section className="adm-card">
+      <h2>Permission</h2>
+      {errors.consent && <p className="adm-error" role="alert">{errors.consent}</p>}
+      <Switch label="The client agreed to this being shown" hint="Their name, words and photo (if any), on omnisystems.my. Needed before it can go live." checked={form.consent} onChange={value => set('consent', value)} />
+    </section>
+  </>,
+  Preview: ({ form }) => <div className="adm-preview-card adm-preview-app">
+    <div className="adm-preview-app-top"><span className="adm-preview-logo">{form.photo_url ? <SiteImg src={form.photo_url} alt="" /> : (teamInitials(form.name || '?') || '?')}</span></div>
+    <div className="adm-preview-body"><small>{STARS(form.rating || 5)}</small><b>{form.name || 'Name'}</b><p>{form.body || 'The review appears here.'}</p></div>
+  </div>,
+  row: {
+    thumb: row => (row.photo_url ? { img: row.photo_url } : { text: teamInitials(row.name || '?'), mono: true }),
+    sub: row => [row.role, row.company].filter(Boolean).join(', ') || (row.consent ? 'Consent given' : 'No consent yet'),
+    group: row => row.service || 'Other',
+    price: row => ({ kind: 'soon', label: STARS(row.rating || 5) }),
+  },
+  search: row => `${row.name} ${row.company} ${row.service} ${row.body}`,
+  publicPath: () => '/#reviews',
+};
+
 export const GROUPS = [
-  { key: 'website', label: 'Website', entities: ['website-services', 'website-categories', 'website-products', 'website-portfolio', 'website-about', 'website-team'] },
+  { key: 'website', label: 'Website', entities: ['website-services', 'website-categories', 'website-products', 'website-portfolio', 'website-about', 'website-team', 'website-testimonials'] },
 ];
 
 export const ENTITIES = {
   'website-services': websiteServices, 'website-categories': websiteCategories, 'website-products': websiteProducts,
-  'website-portfolio': websitePortfolio, 'website-about': websiteAbout, 'website-team': websiteTeam };
+  'website-portfolio': websitePortfolio, 'website-about': websiteAbout, 'website-team': websiteTeam, 'website-testimonials': websiteTestimonials };

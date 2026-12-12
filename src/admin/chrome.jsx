@@ -9,7 +9,7 @@ import { PLATFORMS } from './social/platforms';
 // Navigation
 // ---------------------------------------------------------------------------
 export const NAV_ICONS = {
-  'website-services': 'layers', 'website-categories': 'tag', 'website-products': 'star', 'website-portfolio': 'folder', 'website-about': 'globe', 'website-team': 'users',
+  'website-services': 'layers', 'website-categories': 'tag', 'website-products': 'star', 'website-portfolio': 'folder', 'website-about': 'globe', 'website-team': 'users', 'website-testimonials': 'message',
 };
 export const NAV = [
   { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid'], ['audience', '/audience', 'Audience', 'users'], ['search', '/search', 'Search', 'search'], ['business', '/business', 'Business', 'briefcase']] },
