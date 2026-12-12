@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { BLOG_URL } from '../../lib/sites';
 import { Icon } from '../../ui/shared';
 import { ConfirmDialog, toast, friendlyError, fmtDate } from '../controls';
+import { FilterChips, FilterMenu, SortMenu, byDate, byText, useListFilters, useSessionState } from '../filters';
 import './blog.css';
 
 const MISSING = ['PGRST205', '42P01'];
@@ -15,6 +16,24 @@ const nf = new Intl.NumberFormat('en-MY');
 // A sign-up stores the path of the page it came from (older ones from the previous site start with "hub:").
 const sourceUrl = source => (source.startsWith('/') ? `${BLOG_URL}${source}` : '');
 const sourceLabel = source => source;
+
+const domainOf = email => (email.split('@')[1] || '').toLowerCase();
+const sourceKind = source => (!source ? 'unknown' : source.startsWith('hub:') ? 'old' : /^\/(ms\/)?blog\/?$/.test(source) ? 'index' : /^\/(ms\/)?blog\//.test(source) ? 'article' : 'other');
+const SUB_SORTS = [
+  { value: 'newest', label: 'Newest sign-ups', icon: 'clock', group: 'Date' },
+  { value: 'oldest', label: 'Oldest sign-ups', icon: 'clock', group: 'Date' },
+  { value: 'confirmed', label: 'Recently confirmed', icon: 'check', group: 'Date' },
+  { value: 'left', label: 'Recently unsubscribed', icon: 'close', group: 'Date' },
+  { value: 'az', label: 'Email, A to Z', icon: 'arrow', group: 'Email' },
+  { value: 'za', label: 'Email, Z to A', icon: 'arrow', group: 'Email' },
+  { value: 'domain', label: 'Email provider, A to Z', icon: 'mail', group: 'Email' },
+  { value: 'source', label: 'Sign-up page, A to Z', icon: 'file', group: 'Email' },
+];
+const SUB_SORT_BY = {
+  newest: byDate(r => r.created_at), oldest: byDate(r => r.created_at, 1), confirmed: byDate(r => r.confirmed_at), left: byDate(r => r.unsubscribed_at),
+  az: byText(r => r.email), za: (a, b) => byText(r => r.email)(b, a), domain: (a, b) => byText(r => domainOf(r.email))(a, b) || byText(r => r.email)(a, b),
+  source: (a, b) => byText(r => r.source || '~')(a, b),
+};
 
 function useSubscribers() {
   const [data, setData] = useState({ loading: true, rows: [], missing: false, error: '' });
@@ -43,9 +62,9 @@ function download(name, text) {
 
 export default function Subscribers({ Link }) {
   const list = useSubscribers();
-  const [status, setStatus] = useState('subscribed');
-  const [lang, setLang] = useState('all');
-  const [query, setQuery] = useState('');
+  const [status, setStatus] = useSessionState('subscribers:status', 'subscribed');
+  const [lang, setLang] = useSessionState('subscribers:lang', 'all');
+  const [query, setQuery] = useSessionState('subscribers:query', '');
   const [confirm, setConfirm] = useState(null); // { kind: 'delete' | 'unsubscribe', row }
   const [busy, setBusy] = useState(false);
 
@@ -57,10 +76,27 @@ export default function Subscribers({ Link }) {
       recent: list.rows.filter(r => r.status === 'subscribed' && r.confirmed_at && new Date(r.confirmed_at).getTime() > month).length,
     };
   }, [list.rows]);
-  const rows = useMemo(() => {
+  const defs = useMemo(() => {
+    const domains = [...new Set(list.rows.map(r => domainOf(r.email)))].sort();
+    const sources = [...new Set(list.rows.map(r => r.source).filter(Boolean))].sort();
+    return [
+      { key: 'date', label: 'Date', icon: 'calendar', type: 'date', fields: [
+        { value: 'created', label: 'Signed up', get: r => r.created_at },
+        { value: 'confirmed', label: 'Confirmed', get: r => r.confirmed_at },
+        { value: 'left', label: 'Unsubscribed', get: r => r.unsubscribed_at },
+      ] },
+      { key: 'kind', label: 'Signed up from', icon: 'pointer', type: 'options', get: r => sourceKind(r.source), options: [{ value: 'article', label: 'An article' }, { value: 'index', label: 'The blog page' }, { value: 'other', label: 'Another page' }, { value: 'old', label: 'The old site' }, { value: 'unknown', label: 'Not recorded' }] },
+      { key: 'domain', label: 'Email provider', icon: 'mail', type: 'options', get: r => domainOf(r.email), options: domains.map(d => ({ value: d, label: d })) },
+      { key: 'source', label: 'Sign-up page', icon: 'file', type: 'options', get: r => r.source || '', options: sources.map(x => ({ value: x, label: sourceLabel(x) })) },
+    ];
+  }, [list.rows]);
+  const f = useListFilters(defs, { sortKey: 'adm-sort:subscribers', sorts: SUB_SORTS, defaultSort: 'newest', persistKey: 'subscribers' });
+  const base = useMemo(() => {
     const q = query.trim().toLowerCase();
     return list.rows.filter(r => (status === 'all' || r.status === status) && (lang === 'all' || r.lang === lang) && (!q || r.email.includes(q) || (r.source || '').includes(q)));
   }, [list.rows, status, lang, query]);
+  const rows = useMemo(() => [...f.apply(base)].sort(SUB_SORT_BY[f.sort] || SUB_SORT_BY.newest), [base, f.apply, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  const narrowed = f.count > 0 || status !== 'all' || lang !== 'all' || query.trim();
 
   if (list.loading) return <div className="adm-loading" aria-busy="true">Loading subscribers…</div>;
   if (list.missing) return <div className="adm-empty"><h2>The newsletter is not set up yet.</h2><p>Push the migration <code>20261208000000_newsletter.sql</code> and deploy the <code>newsletter</code> function, then reload.</p></div>;
@@ -111,6 +147,14 @@ export default function Subscribers({ Link }) {
         {[['all', 'All'], ['en', 'English'], ['ms', 'Malay']].map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={lang === key} className={lang === key ? 'active' : ''} onClick={() => setLang(key)}>{label}</button>)}
       </div>
       <label className="adm-search"><Icon name="search" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search email or page" aria-label="Search subscribers" /></label>
+      <div className="lf-tools">
+        <FilterMenu f={f} rows={base} />
+        <SortMenu f={f} />
+      </div>
+    </div>
+    <div className="adm-showing">
+      <p aria-live="polite">Showing <b>{nf.format(rows.length)}</b> of {nf.format(list.rows.length)} addresses</p>
+      <FilterChips f={f} />
     </div>
 
     {rows.length ? <div className="adm-list nl-list">
@@ -128,9 +172,10 @@ export default function Subscribers({ Link }) {
         </div>
       </div>)}
     </div> : <div className="adm-empty">
-      <h2>{list.rows.length ? 'Nothing here.' : 'No subscribers yet.'}</h2>
-      <p>Readers sign up at the end of every article and on the blog page. They appear here once they confirm by email.</p>
-      <Link to="/blog" className="button button-secondary">Back to articles</Link>
+      <h2>{list.rows.length ? 'Nothing matches.' : 'No subscribers yet.'}</h2>
+      {list.rows.length && narrowed ? <><p>No address fits these filters.</p><button type="button" className="button button-secondary" onClick={() => { f.clearAll(); setStatus('all'); setLang('all'); setQuery(''); }}>Clear all filters</button></>
+        : <><p>Readers sign up at the end of every article and on the blog page. They appear here once they confirm by email.</p>
+          <Link to="/blog" className="button button-secondary">Back to articles</Link></>}
     </div>}
 
     <p className="dash-note"><Icon name="mail" /><span>Only addresses marked Subscribed get newsletters: they confirmed by email. Readers sign up on the blog at omnisystems.my. Delete removes the address completely (use it when someone asks to be forgotten).</span></p>

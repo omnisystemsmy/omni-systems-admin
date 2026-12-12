@@ -1,8 +1,9 @@
 // Social section: /social (posts), /social/new and /social/<id> (composer), /social/calendar, /social/accounts.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Icon } from '../../ui/shared';
 import { ConfirmDialog, friendlyError, toast } from '../controls';
+import { FilterChips, FilterMenu, SortMenu, byDate, byNum, byText, useListFilters, useSessionState, yesNo } from '../filters';
 import Composer, { Avatar } from './Composer';
 import DeleteDialog from './DeleteDialog';
 import { PLATFORMS, PROVIDERS, PlatformIcon } from './platforms';
@@ -36,27 +37,56 @@ function SectionHead({ title, Link }) {
   </>;
 }
 
-// Filters shared by Posts and Calendar: platform and label (labels need migration 800).
-function useFilters(posts) {
-  const [platform, setPlatform] = useState('');
-  const [label, setLabel] = useState('');
-  const [query, setQuery] = useState('');
-  const labels = useMemo(() => [...new Set(posts.flatMap(p => p.labels || []))].sort(), [posts]);
-  const platforms = useMemo(() => Object.keys(PLATFORMS).filter(p => posts.some(post => (post.targets || []).some(t => t.platform === p))), [posts]);
+// Filters shared by Posts and Calendar: search, platform, label (labels need migration 800), media, thread and dates.
+const mediaKinds = post => { const kinds = [...new Set((post.media || []).map(m => (m.type === 'video' ? 'video' : 'image')))]; return kinds.length ? kinds : ['none']; };
+const SOCIAL_SORTS = [
+  { value: 'auto', label: 'Smart order', hint: 'soonest first when upcoming', icon: 'spark', group: 'Order' },
+  { value: 'when', label: 'Post time, soonest', icon: 'calendar', group: 'Post time' },
+  { value: 'when-late', label: 'Post time, latest', icon: 'calendar', group: 'Post time' },
+  { value: 'created', label: 'Newest first', hint: 'created', icon: 'plus', group: 'Created' },
+  { value: 'created-old', label: 'Oldest first', hint: 'created', icon: 'plus', group: 'Created' },
+  { value: 'updated', label: 'Recently edited', icon: 'clock', group: 'Created' },
+  { value: 'az', label: 'Text, A to Z', icon: 'arrow', group: 'Text' },
+  { value: 'za', label: 'Text, Z to A', icon: 'arrow', group: 'Text' },
+  { value: 'platforms', label: 'Most platforms', icon: 'share', group: 'Text' },
+];
+const SOCIAL_SORT_BY = {
+  when: byDate(r => r.post.scheduled_at, 1), 'when-late': byDate(r => r.post.scheduled_at),
+  created: byDate(r => r.post.created_at), 'created-old': byDate(r => r.post.created_at, 1), updated: byDate(r => r.post.updated_at),
+  az: byText(r => r.post.body), za: (a, b) => byText(r => r.post.body)(b, a),
+  platforms: byNum(r => new Set((r.post.targets || []).map(t => t.platform)).size),
+};
+
+function useFilters(posts, { dates = true } = {}) {
+  const [query, setQuery] = useSessionState(dates ? 'social:query' : 'calendar:query', '');
+  const defs = useMemo(() => {
+    const labels = [...new Set(posts.flatMap(p => p.labels || []))].sort();
+    return [
+      { key: 'platform', label: 'Platform', icon: 'share', type: 'options', get: post => (post.targets || []).map(t => t.platform), options: Object.keys(PLATFORMS).map(p => ({ value: p, label: PLATFORMS[p].label })) },
+      { key: 'label', label: 'Label', icon: 'tag', type: 'options', get: post => post.labels || [], options: labels.map(l => ({ value: l, label: l })) },
+      ...(dates ? [{ key: 'date', label: 'Date', icon: 'calendar', type: 'date', future: true, fields: [
+        { value: 'when', label: 'Post time', get: post => post.scheduled_at },
+        { value: 'created', label: 'Created', get: post => post.created_at },
+        { value: 'updated', label: 'Edited', get: post => post.updated_at },
+      ] }] : []),
+      { key: 'media', label: 'Media', icon: 'image', type: 'options', get: mediaKinds, options: [{ value: 'image', label: 'Images' }, { value: 'video', label: 'Video' }, { value: 'none', label: 'Text only' }] },
+      yesNo('thread', 'Thread', post => (post.targets || []).some(t => t.options?.thread?.length), ['Thread', 'Single post'], 'list'),
+      { key: 'length', label: 'Length', icon: 'message', type: 'range', unit: 'characters', step: 50, get: post => [...(post.body || '')].length },
+    ];
+  }, [posts, dates]);
+  const f = useListFilters(defs, { sortKey: 'adm-sort:social', sorts: SOCIAL_SORTS, defaultSort: 'auto', persistKey: dates ? 'social' : 'calendar' });
   const q = query.trim().toLowerCase();
-  const keep = post => (!platform || (post.targets || []).some(t => t.platform === platform))
-    && (!label || (post.labels || []).includes(label))
-    && (!q || `${post.body} ${(post.labels || []).join(' ')}`.toLowerCase().includes(q));
-  const bar = ({ search } = {}) => <div className="soc-filters">
+  const searched = useMemo(() => (q ? posts.filter(post => `${post.body} ${(post.labels || []).join(' ')}`.toLowerCase().includes(q)) : posts), [posts, q]);
+  const kept = useMemo(() => new Set(f.apply(searched).map(post => post.id)), [f.apply, searched]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keep = useCallback(post => kept.has(post.id), [kept]);
+  const reset = () => { f.clearAll(); setQuery(''); };
+  const bar = ({ search, sort } = {}) => <div className="soc-filters">
     {search && <label className="soc-picker-search"><Icon name="search" /><input type="search" placeholder="Search posts" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search posts" /></label>}
-    {platforms.length > 1 && <select value={platform} onChange={event => setPlatform(event.target.value)} aria-label="Platform">
-      <option value="">All platforms</option>{platforms.map(p => <option key={p} value={p}>{PLATFORMS[p].label}</option>)}
-    </select>}
-    {labels.length > 0 && <select value={label} onChange={event => setLabel(event.target.value)} aria-label="Label">
-      <option value="">All labels</option>{labels.map(l => <option key={l} value={l}>{l}</option>)}
-    </select>}
+    <FilterMenu f={f} rows={searched} />
+    {sort && <SortMenu f={f} />}
   </div>;
-  return { keep, bar };
+  const chips = n => (f.count ? <div className="adm-showing"><p aria-live="polite">{n == null ? <>Showing <b>{kept.size}</b> of {posts.length} posts</> : <>Showing <b>{n}</b> posts</>}</p><FilterChips f={f} /></div> : null);
+  return { keep, bar, chips, f, reset, on: f.count > 0 || Boolean(q) };
 }
 
 function Labels({ post }) {
@@ -74,15 +104,16 @@ const inFilter = (filter, state) => filter === 'all'
   || (filter === 'failed' && (state === 'failed' || state === 'partial'));
 
 function Posts({ social, Link }) {
-  const [filter, setFilter] = useState(() => new URLSearchParams(window.location.search).get('show') || 'upcoming');
+  const [filter, setFilter] = useSessionState('social:show', 'upcoming', new URLSearchParams(window.location.search).get('show') || undefined);
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState('');
   const filters = useFilters(social.posts);
   const rows = useMemo(() => {
     const list = social.posts.filter(filters.keep).map(post => ({ post, state: postState(post) })).filter(row => inFilter(filter, row.state));
-    // Upcoming: soonest first. Everything else: newest first.
-    return filter === 'upcoming' ? list.sort((a, b) => new Date(a.post.scheduled_at) - new Date(b.post.scheduled_at)) : list;
-  }, [social.posts, filter, filters.keep]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Smart order: upcoming soonest first, everything else newest first (as loaded).
+    const by = filters.f.sort === 'auto' ? (filter === 'upcoming' ? SOCIAL_SORT_BY.when : null) : SOCIAL_SORT_BY[filters.f.sort];
+    return by ? list.sort(by) : list;
+  }, [social.posts, filter, filters.keep, filters.f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([key]) => [key, social.posts.filter(post => inFilter(key, postState(post))).length])), [social.posts]);
 
   async function act(kind, post) {
@@ -109,8 +140,9 @@ function Posts({ social, Link }) {
       <div className="adm-seg soc-filter" role="radiogroup" aria-label="Show">
         {FILTERS.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label} <small>{counts[key]}</small></button>)}
       </div>
-      {filters.bar({ search: true })}
+      {filters.bar({ search: true, sort: true })}
     </div>
+    {filters.chips(rows.length)}
     {rows.length ? <div className="adm-list soc-list">
       {rows.map(({ post, state }) => {
         const first = post.media?.[0];
@@ -140,8 +172,9 @@ function Posts({ social, Link }) {
       })}
     </div> : <div className="adm-empty">
       <h2>{social.posts.length ? 'Nothing here.' : 'No posts yet.'}</h2>
+      {social.posts.length && filters.on ? <><p>No post fits these filters.</p><button type="button" className="button button-secondary" onClick={filters.reset}>Clear all filters</button></> : <>
       <p>{social.accounts.length ? 'Write a post once and send it to every account you pick.' : 'Connect your accounts first, then write your first post.'}</p>
-      <Link to={social.accounts.length ? '/social/new' : '/social/accounts'} className="button button-primary"><Icon name="plus" /> {social.accounts.length ? 'New post' : 'Connect accounts'}</Link>
+      <Link to={social.accounts.length ? '/social/new' : '/social/accounts'} className="button button-primary"><Icon name="plus" /> {social.accounts.length ? 'New post' : 'Connect accounts'}</Link></>}
     </div>}
     {confirm && <DeleteDialog post={confirm} onClose={() => setConfirm(null)} onDeleted={() => { setConfirm(null); social.reload(); }} />}
   </>;
@@ -157,7 +190,7 @@ function Calendar({ social, Link, navigate }) {
   const [dragId, setDragId] = useState(null);
   const [overDay, setOverDay] = useState(null);
   const today = dayKey(new Date());
-  const filters = useFilters(social.posts);
+  const filters = useFilters(social.posts, { dates: false });
 
   const byDay = useMemo(() => {
     const map = {};
@@ -213,6 +246,7 @@ function Calendar({ social, Link, navigate }) {
       {filters.bar()}
       <button type="button" className="button button-secondary" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button>
     </div>
+    {filters.chips()}
     <div className="soc-cal-legend" aria-hidden="true">{['draft', 'scheduled', 'published', 'failed'].map(k => <span key={k} className={`is-${k}`}><i />{STATE_LABEL[k]}</span>)}</div>
     <p className="soc-muted soc-cal-hint">Drag a post to another day to move it (the time stays). To change the time, open the post.</p>
 

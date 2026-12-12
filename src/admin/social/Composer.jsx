@@ -387,7 +387,7 @@ export default function Composer({ id, accounts, posts, reload, Link, navigate }
     const state = postState(post);
     return <>
       <div className="adm-head">
-        <div><Link to="/social" className="adm-back">← Posts</Link><h1>Post</h1></div>
+        <div><Link back to="/social" className="adm-back">← Posts</Link><h1>Post</h1></div>
         <div className="adm-head-actions">
           {post.targets.some(t => t.status === 'failed') && <button type="button" className="button button-secondary" disabled={!!busy} onClick={async () => {
             setBusy('retry');
@@ -434,7 +434,7 @@ export default function Composer({ id, accounts, posts, reload, Link, navigate }
 
   return <div className="soc-composer">
     <div className="adm-head">
-      <div><Link to="/social" className="adm-back">← Posts</Link><h1>{isNew ? 'New post' : 'Edit post'}</h1></div>
+      <div><Link back to="/social" className="adm-back">← Posts</Link><h1>{isNew ? 'New post' : 'Edit post'}</h1></div>
       {post && <div className="adm-head-actions"><button type="button" className="adm-delete-link" onClick={() => setConfirmDelete(true)}><Icon name="trash" /> Delete</button></div>}
     </div>
 

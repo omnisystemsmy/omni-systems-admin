@@ -9,6 +9,7 @@ import { Icon } from '../../ui/shared';
 import { ConfirmDialog, toast, friendlyError, fmtDate } from '../controls';
 import RichEditor from './RichEditor';
 import { LANGS, postState } from './Blog';
+import { FilterChips, FilterMenu, SortMenu, byDate, byNum, byText, useListFilters, useSessionState } from '../filters';
 import './blog.css';
 
 const MISSING = ['PGRST205', '42P01'];
@@ -74,9 +75,38 @@ export default function Newsletter({ view, Link, navigate, setLeaveGuard }) {
 /* List                                                                    */
 /* ====================================================================== */
 
+const ISSUE_SORTS = [
+  { value: 'edited', label: 'Recently edited', icon: 'clock', group: 'Date' },
+  { value: 'created', label: 'Newest first', hint: 'created', icon: 'plus', group: 'Date' },
+  { value: 'created-old', label: 'Oldest first', hint: 'created', icon: 'plus', group: 'Date' },
+  { value: 'sent', label: 'Sent, latest first', icon: 'send', group: 'Date' },
+  { value: 'az', label: 'Subject, A to Z', icon: 'arrow', group: 'Subject' },
+  { value: 'za', label: 'Subject, Z to A', icon: 'arrow', group: 'Subject' },
+  { value: 'reach', label: 'Most recipients', icon: 'users', group: 'Reach' },
+];
+const ISSUE_SORT_BY = {
+  edited: byDate(i => i.updated_at), created: byDate(i => i.created_at), 'created-old': byDate(i => i.created_at, 1), sent: byDate(i => i.sent_at),
+  az: byText(i => i.subject), za: (a, b) => byText(i => i.subject)(b, a), reach: byNum(i => i.sent_count || i.recipients || 0),
+};
+const ISSUE_DEFS = [
+  { key: 'state', label: 'Status', icon: 'eye', type: 'options', get: i => i.status, options: [{ value: 'draft', label: 'Draft' }, { value: 'sending', label: 'Sending' }, { value: 'sent', label: 'Sent' }] },
+  { key: 'audience', label: 'Audience', icon: 'users', type: 'options', get: i => i.audience, options: AUDIENCE.map(([value, label]) => ({ value, label })) },
+  { key: 'date', label: 'Date', icon: 'calendar', type: 'date', fields: [
+    { value: 'edited', label: 'Edited', get: i => i.updated_at },
+    { value: 'sent', label: 'Sent', get: i => i.sent_at },
+    { value: 'created', label: 'Created', get: i => i.created_at },
+  ] },
+  { key: 'failed', label: 'Delivery', icon: 'alert', type: 'options', get: i => (i.status !== 'sent' ? 'na' : i.failed_count ? 'failed' : 'clean'), options: [{ value: 'clean', label: 'All delivered' }, { value: 'failed', label: 'Some failed' }] },
+  { key: 'reach', label: 'Recipients', icon: 'users', type: 'range', unit: 'people', get: i => (i.status === 'draft' ? null : i.sent_count) },
+];
+
 function List({ nl, Link }) {
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useSessionState('newsletter:query', '');
+  const f = useListFilters(ISSUE_DEFS, { sortKey: 'adm-sort:newsletter', sorts: ISSUE_SORTS, defaultSort: 'edited', persistKey: 'newsletter' });
+  const base = useMemo(() => { const q = query.trim().toLowerCase(); return q ? nl.issues.filter(i => `${i.subject || ''} ${i.body || ''}`.toLowerCase().includes(q)) : nl.issues; }, [nl.issues, query]);
+  const issues = useMemo(() => [...f.apply(base)].sort(ISSUE_SORT_BY[f.sort] || ISSUE_SORT_BY.edited), [base, f.apply, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = nl.audience.en + nl.audience.ms;
   const sent = nl.issues.filter(i => i.status === 'sent');
 
@@ -106,8 +136,25 @@ function List({ nl, Link }) {
       <li><strong>{nf.format(sent.length)}</strong><span>Sent</span><small>{sent[0]?.sent_at ? `last ${fmtDate(sent[0].sent_at)}` : 'nothing yet'}</small></li>
     </ul>
 
-    {nl.issues.length ? <div className="adm-list nl-list">
-      {nl.issues.map(issue => <div className="nl-row nl-issue-row" key={issue.id}>
+    {nl.issues.length > 0 && <>
+      <div className="adm-toolbar bl-toolbar">
+        <label className="adm-search"><Icon name="search" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search newsletters" aria-label="Search newsletters" /></label>
+        <div className="lf-tools">
+          <FilterMenu f={f} rows={base} />
+          <SortMenu f={f} />
+        </div>
+      </div>
+      <div className="adm-showing">
+        <p aria-live="polite">Showing <b>{issues.length}</b> of {nl.issues.length} newsletters</p>
+        <FilterChips f={f} />
+      </div>
+    </>}
+    {nl.issues.length && !issues.length ? <div className="adm-empty">
+      <h2>Nothing matches.</h2>
+      <p>No newsletter fits these filters.</p>
+      <button type="button" className="button button-secondary" onClick={() => { f.clearAll(); setQuery(''); }}>Clear all filters</button>
+    </div> : issues.length ? <div className="adm-list nl-list">
+      {issues.map(issue => <div className="nl-row nl-issue-row" key={issue.id}>
         <Link to={`/blog/newsletter/${issue.id}`} className="nl-avatar" tabIndex={-1} aria-hidden="true"><Icon name={issue.status === 'sent' ? 'check' : 'mail'} /></Link>
         <div className="adm-row-title">
           <Link to={`/blog/newsletter/${issue.id}`}><span className={`bl-lang is-${issue.audience === 'ms' ? 'ms' : 'en'}`}>{AUDIENCE_SHORT[issue.audience]}</span>{issue.subject || 'Untitled newsletter'}</Link>
@@ -270,7 +317,7 @@ function Editor({ issue, fromPost, nl, Link, navigate, setLeaveGuard }) {
 
   return <div className="bl-editor-page">
     <div className="bl-topbar">
-      <Link to="/blog/newsletter" className="bl-back"><Icon name="arrow" /> Newsletter</Link>
+      <Link back to="/blog/newsletter" className="bl-back"><Icon name="arrow" /> Newsletter</Link>
       <span className={`adm-pill nl-state is-${status === 'sent' ? 'subscribed' : status === 'sending' ? 'pending' : 'unsubscribed'}`}>{STATE_LABEL[status]}</span>
       <span className="bl-saved">{locked ? (status === 'sent' ? `Sent ${fmtWhen(issue.sent_at)}` : 'Sending did not finish') : dirty ? 'Unsaved changes' : issue ? `Saved ${fmtWhen(issue.updated_at)}` : 'New newsletter'}</span>
     </div>

@@ -20,6 +20,7 @@ import { SEO_BLANK, seoColumns, seoPayload, itemScore, SeoCard, ContentCard, Faq
 import { ScoreBadge } from './SeoUi';
 import { requestRebuild } from './deploy';
 import { InstallButton } from './install.jsx';
+import { FilterChips, FilterMenu, SEO_BANDS, SortMenu, byDate, byNum, byText, seoBand, useListFilters, useSessionState, yesNo } from './filters';
 import './admin.css';
 
 // ---------------------------------------------------------------------------
@@ -50,15 +51,88 @@ function useAdminPath() {
   return path;
 }
 
+// History: every entry remembers where the page was scrolled (state.scroll), how deep it is in the admin (state.idx)
+// and the page it was opened from (state.from). Going back, by the topbar button, an in-page "← Articles" link or the
+// browser, puts the page back exactly where it was, once its content has loaded.
+const here = () => window.location.pathname.replace(/\/$/, '') + window.location.search;
+const histState = () => window.history.state || {};
+let saveTimer = 0;
+function saveScroll() {
+  clearTimeout(saveTimer);
+  try { window.history.replaceState({ ...histState(), scroll: Math.round(window.scrollY) }, ''); } catch { /* history blocked */ }
+}
+let stopRestore = null;
+function restoreScroll(y) {
+  stopRestore?.();
+  if (!y) { window.scrollTo({ top: 0, behavior: 'instant' }); return; }
+  let done = false;
+  let reachedAt = 0;
+  const started = performance.now();
+  const end = () => { done = true; ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(e => window.removeEventListener(e, end)); stopRestore = null; };
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(e => window.addEventListener(e, end, { passive: true }));
+  stopRestore = end;
+  // The page may still be loading (lists fetch their rows), so keep trying until it is tall enough and stays put.
+  const tick = () => {
+    if (done) return;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    window.scrollTo({ top: Math.min(y, max), behavior: 'instant' });
+    const now = performance.now();
+    if (max >= y - 1) { reachedAt ||= now; if (now - reachedAt > 400) return end(); } else reachedAt = 0;
+    if (now - started > 5000) return end();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+if (typeof window !== 'undefined') {
+  if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  if (histState().idx == null) window.history.replaceState({ ...histState(), idx: 0, scroll: 0 }, '');
+  window.addEventListener('scroll', () => { if (stopRestore) return; clearTimeout(saveTimer); saveTimer = setTimeout(saveScroll, 150); }, { passive: true });
+  window.addEventListener('popstate', () => { clearTimeout(saveTimer); leaveGuard = null; restoreScroll(histState().scroll || 0); });
+}
+
 function navigate(to, { replace = false } = {}) {
   if (leaveGuard && !leaveGuard()) return;
   leaveGuard = null;
-  window.history[replace ? 'replaceState' : 'pushState']({}, '', to);
+  stopRestore?.();
+  saveScroll();
+  const cur = histState();
+  const next = replace ? { ...cur, scroll: 0 } : { idx: (cur.idx || 0) + 1, from: here(), scroll: 0 };
+  window.history[replace ? 'replaceState' : 'pushState'](next, '', to);
   window.dispatchEvent(new Event('admin:navigate'));
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-function Link({ to, className, children, ...rest }) {
+/** The page above this one: /blog/123 → /blog, /blog → /. */
+const parentOf = path => path.replace(/\/[^/]+\/?$/, '') || '/';
+
+/**
+ * Back to the page this one was opened from, where it was scrolled. `fallback` is where to go when there is no such
+ * page in this tab (opened from a link or bookmark), or when `fallback` names a page other than the one before.
+ */
+function goBack(fallback) {
+  const { idx, from } = histState();
+  const target = fallback ?? parentOf(window.location.pathname.replace(/\/$/, ''));
+  const prev = (from || '').split('?')[0];
+  if (idx > 0 && (fallback == null || prev === target || prev === (target === '/' ? '' : target))) {
+    if (leaveGuard && !leaveGuard()) return;
+    leaveGuard = null;
+    saveScroll();
+    window.history.back();
+    return;
+  }
+  navigate(target);
+}
+
+/** A "← Articles" style link: goes back (keeping the scroll) when that page is the one before, else opens it. */
+function BackLink({ to, className, children, ...rest }) {
+  return <a href={to} className={className} onClick={event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault(); goBack(to);
+  }} {...rest}>{children}</a>;
+}
+
+function Link({ to, className, children, back, ...rest }) {
+  if (back) return <BackLink to={to} className={className} {...rest}>{children}</BackLink>;
   return <a href={to} className={className} onClick={event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault(); navigate(to);
@@ -234,6 +308,7 @@ function AdminShell({ session, entityKey, children }) {
           aria-label={isWide() ? (collapsed ? 'Expand sidebar' : 'Collapse sidebar') : 'Open menu'} aria-expanded={isWide() ? !collapsed : open} aria-controls="adm-side"
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="panel" /></button>
         <Link to="/" className="adm-brand adm-topbar-brand"><Brand /></Link>
+        {entityKey !== 'dashboard' && <button type="button" className="adm-icon-btn adm-topbar-back" onClick={() => goBack()} aria-label="Back" title="Back (Alt+←)"><Icon name="arrow" /></button>}
         <button type="button" className="adm-search-trigger" onClick={() => setSearching(true)} aria-label="Search">
           <Icon name="search" /><span>Search pages, content, posts…</span><kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
         </button>
@@ -267,44 +342,28 @@ function Thumb({ thumb }) {
   return <span className={`adm-thumb ${thumb.contain ? 'is-contain' : ''} ${thumb.mono ? 'is-mono' : ''}`}>{thumb.img ? <SiteImg src={thumb.img} alt="" loading="lazy" /> : <span>{thumb.mono ? thumb.text : thumb.text.slice(0, 3)}</span>}</span>;
 }
 
-// A filter or sort control in the list bar, in the website's style: a pill with its title and value that opens a
-// small menu under itself (Escape or a click outside closes it).
-function Picker({ icon, title, value, options, onChange, active }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef(null);
-  const current = options.find(o => o.value === value) || options[0];
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = event => { if (event.key === 'Escape') setOpen(false); };
-    const onDown = event => { if (wrap.current && !wrap.current.contains(event.target)) setOpen(false); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onDown);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', onDown); };
-  }, [open]);
-  return <div className="adm-picker" ref={wrap}>
-    <button type="button" className={`adm-picker-btn${active ? ' is-active' : ''}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-      <Icon name={icon} /><span className="adm-picker-title">{title}</span><b>{current?.label}</b><Icon name="chevron" />
-    </button>
-    {open && <ul className="adm-picker-menu" role="listbox" aria-label={title}>
-      {options.map(o => <li key={o.value} role="presentation">
-        <button type="button" role="option" aria-selected={o.value === value} onClick={() => { onChange(o.value); setOpen(false); }}>
-          <span>{o.label}</span>{o.count != null && <small>{o.count}</small>}{o.value === value && <Icon name="check" />}
-        </button>
-      </li>)}
-    </ul>}
-  </div>;
-}
-
 const remembered = (key, allowed, fallback) => { try { const v = localStorage.getItem(key); return allowed.includes(v) ? v : fallback; } catch { return fallback; } };
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
-const STATUS_OPTIONS = [['all', 'All'], ['published', 'Published'], ['draft', 'Drafts'], ['featured', 'Featured']];
+
+const LIST_SORTS = [
+  { value: 'order', label: 'Site order', hint: 'as on the website', icon: 'list', group: 'Order' },
+  { value: 'updated', label: 'Recently updated', icon: 'clock', group: 'Date' },
+  { value: 'updated-old', label: 'Least recently updated', icon: 'clock', group: 'Date' },
+  { value: 'created', label: 'Newest first', hint: 'created', icon: 'plus', group: 'Date' },
+  { value: 'created-old', label: 'Oldest first', hint: 'created', icon: 'plus', group: 'Date' },
+  { value: 'name', label: 'Name, A to Z', icon: 'arrow', group: 'Name' },
+  { value: 'name-desc', label: 'Name, Z to A', icon: 'arrow', group: 'Name' },
+  { value: 'featured', label: 'Featured first', icon: 'star', group: 'More' },
+  { value: 'price', label: 'Price, low to high', icon: 'tag', group: 'More' },
+  { value: 'price-desc', label: 'Price, high to low', icon: 'tag', group: 'More' },
+  { value: 'seo', label: 'SEO score, highest', icon: 'award', group: 'More' },
+  { value: 'seo-low', label: 'SEO score, lowest', icon: 'award', group: 'More' },
+];
 
 function ListView({ entity }) {
   const [{ rows, loading, error }, reload] = useRows(entity);
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState(() => { const value = new URLSearchParams(window.location.search).get('status'); return ['published', 'draft', 'featured'].includes(value) ? value : 'all'; });
-  const [group, setGroup] = useState('all');
-  const [sort, setSort] = useState(() => remembered(`adm-sort:${entity.key}`, ['order', 'updated', 'name', 'price', 'price-desc'], 'order'));
+  const [query, setQuery] = useSessionState(`${entity.key}:query`, '');
+  const [group, setGroup] = useSessionState(`${entity.key}:group`, 'all');
   const [view, setView] = useState(() => remembered(`adm-view:${entity.key}`, ['list', 'grid'], 'list'));
   const [pendingDelete, setPendingDelete] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -319,27 +378,46 @@ function ListView({ entity }) {
     rows.forEach(r => { const g = groupOf(r); seen.set(g, (seen.get(g) || 0) + 1); });
     return seen.size >= 2 && seen.size < rows.length ? [...seen.entries()] : [];
   }, [rows, groupOf]);
-  useEffect(() => { if (group !== 'all' && !groups.some(([g]) => g === group)) setGroup('all'); }, [groups, group]);
+  useEffect(() => { if (!loading && group !== 'all' && !groups.some(([g]) => g === group)) setGroup('all'); }, [groups, group, loading]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasPrice = rows.some(r => typeof r.price_from === 'number');
+  const hasFeatured = rows.some(r => 'featured' in r);
+  const scoreOf = useCallback(row => (seoOn(entity, row) ? itemScore(entity.seo, row, ctx) : null), [entity, ctx]);
 
-  const statusOk = row => status === 'all' || (status === 'featured' ? row.featured : row.status === status);
-  const filtered = useMemo(() => {
+  // Advanced filters: status, featured, image, SEO score, price and dates.
+  const defs = useMemo(() => [
+    { key: 'status', label: 'Status', icon: 'eye', type: 'options', get: row => row.status, options: [{ value: 'published', label: 'Published' }, { value: 'draft', label: 'Draft' }] },
+    ...(hasFeatured ? [yesNo('featured', 'Featured', row => row.featured, ['Featured', 'Not featured'], 'star')] : []),
+    { key: 'date', label: 'Date', icon: 'calendar', type: 'date', fields: [{ value: 'updated', label: 'Updated', get: row => row.updated_at }, { value: 'created', label: 'Created', get: row => row.created_at }] },
+    ...(entity.seo ? [{ key: 'seo', label: 'SEO score', icon: 'award', type: 'options', get: row => { const s = scoreOf(row); return s == null ? 'off' : seoBand(s); }, options: SEO_BANDS }] : []),
+    yesNo('image', 'Image', row => entity.row.thumb(row).img, ['Has an image', 'No image'], 'image'),
+    { key: 'price', label: 'Price', icon: 'tag', type: 'range', prefix: 'RM ', step: 50, get: row => (typeof row.price_from === 'number' ? row.price_from : null) },
+  ], [entity, hasFeatured, scoreOf]);
+  const initial = useMemo(() => {
+    const value = new URLSearchParams(window.location.search).get('status');
+    return value === 'featured' ? { featured: ['yes'] } : ['published', 'draft'].includes(value) ? { status: [value] } : {};
+  }, []);
+  const f = useListFilters(defs, { initial, sortKey: `adm-sort:${entity.key}`, sorts: LIST_SORTS, defaultSort: 'order', persistKey: entity.key });
+  const sorts = LIST_SORTS.filter(s => (!s.value.startsWith('price') || hasPrice) && (!s.value.startsWith('seo') || entity.seo) && (s.value !== 'featured' || hasFeatured));
+
+  const base = useMemo(() => {
     const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = rows.filter(row => statusOk(row) && (group === 'all' || groupOf(row) === group) && tokens.every(token => entity.search(row, ctx).toLowerCase().includes(token)));
+    return rows.filter(row => (group === 'all' || groupOf(row) === group) && tokens.every(token => entity.search(row, ctx).toLowerCase().includes(token)));
+  }, [rows, query, group, entity, ctx, groupOf]);
+  const filtered = useMemo(() => {
+    const list = f.apply(base);
     const by = {
-      updated: (a, b) => String(b.updated_at).localeCompare(String(a.updated_at)),
-      name: (a, b) => String(title(a)).localeCompare(String(title(b))),
-      price: (a, b) => (a.price_from ?? Infinity) - (b.price_from ?? Infinity),
-      'price-desc': (a, b) => (b.price_from ?? -1) - (a.price_from ?? -1),
-    }[sort];
+      updated: byDate(r => r.updated_at), 'updated-old': byDate(r => r.updated_at, 1),
+      created: byDate(r => r.created_at), 'created-old': byDate(r => r.created_at, 1),
+      name: byText(title), 'name-desc': (a, b) => byText(title)(b, a),
+      featured: (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)),
+      price: byNum(r => r.price_from, 1), 'price-desc': byNum(r => r.price_from),
+      seo: byNum(scoreOf), 'seo-low': byNum(scoreOf, 1),
+    }[f.sort];
     return by ? [...list].sort(by) : list;
-  }, [rows, query, status, group, sort, entity, ctx, groupOf]);
-  const counts = useMemo(() => ({ all: rows.length, published: rows.filter(r => r.status === 'published').length, draft: rows.filter(r => r.status === 'draft').length, featured: rows.filter(r => r.featured).length }), [rows]);
-  const sortOptions = [['order', 'Site order'], ['updated', 'Recently updated'], ['name', 'Name, A to Z'], ...(hasPrice ? [['price', 'Price, low to high'], ['price-desc', 'Price, high to low']] : [])].map(([value, label]) => ({ value, label }));
-  const chooseSort = v => { setSort(v); remember(`adm-sort:${entity.key}`, v); };
+  }, [base, f.apply, f.sort, scoreOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const chooseView = v => { setView(v); remember(`adm-view:${entity.key}`, v); };
-  const filtersOn = status !== 'all' || group !== 'all' || query.trim();
-  const reset = () => { setStatus('all'); setGroup('all'); setQuery(''); };
+  const filtersOn = f.count > 0 || group !== 'all' || query.trim();
+  const reset = () => { f.clearAll(); setGroup('all'); setQuery(''); };
 
   const duplicate = async row => {
     let copy = Object.fromEntries(columnsOf(entity).map(column => [column, row[column]]));
@@ -384,8 +462,8 @@ function ListView({ entity }) {
       </ul>}
       <div className="adm-catbar-tools">
         <label className="adm-search"><Icon name="search" /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${entity.label.toLowerCase()}…`} aria-label={`Search ${entity.label.toLowerCase()}`} /></label>
-        <Picker icon="sliders" title="Status" value={status} active={status !== 'all'} onChange={setStatus} options={STATUS_OPTIONS.filter(([v]) => v !== 'featured' || counts.featured).map(([value, label]) => ({ value, label, count: counts[value] }))} />
-        <Picker icon="sort" title="Sort" value={sort} active={sort !== 'order'} onChange={chooseSort} options={sortOptions} />
+        <FilterMenu f={f} rows={base} />
+        <SortMenu f={{ ...f, sorts }} />
         <div className="adm-viewtoggle" role="group" aria-label="Layout">
           {[['list', 'list', 'List view'], ['grid', 'grid', 'Grid view']].map(([v, icon, label]) => <button key={v} type="button" aria-pressed={view === v} aria-label={label} title={label} onClick={() => chooseView(v)}><Icon name={icon} /></button>)}
         </div>
@@ -394,15 +472,14 @@ function ListView({ entity }) {
 
     <div className="adm-showing">
       <p aria-live="polite">Showing <b>{filtered.length}</b> of {rows.length} {entity.label.toLowerCase()}</p>
-      {group !== 'all' && <button type="button" className="adm-chip" onClick={() => setGroup('all')} aria-label={`Clear filter: ${group}`}>{group}<Icon name="close" /></button>}
-      {status !== 'all' && <button type="button" className="adm-chip" onClick={() => setStatus('all')} aria-label="Clear status filter">{STATUS_OPTIONS.find(([v]) => v === status)?.[1]}<Icon name="close" /></button>}
+      <FilterChips f={f} extra={group !== 'all' ? [{ key: 'group', label: group, clear: () => setGroup('all') }] : []} />
     </div>
 
     {error && <div className="adm-banner is-error"><span>{error}</span><button className="button button-secondary" type="button" onClick={reload}>Try again</button></div>}
     {loading ? <div className="adm-list">{Array.from({ length: 6 }, (_, i) => <div className="adm-row adm-skeleton" key={i}><span /><span /><span /></div>)}</div>
-      : !filtered.length ? <div className="adm-empty"><h2>{rows.length ? 'Nothing matches.' : `No ${entity.label.toLowerCase()} yet.`}</h2><p>{rows.length ? 'Try a different search, tab or status.' : `Add your first ${entity.singular} to see it here.`}</p>
+      : !filtered.length ? <div className="adm-empty"><h2>{rows.length ? 'Nothing matches.' : `No ${entity.label.toLowerCase()} yet.`}</h2><p>{rows.length ? 'Try a different search, tab or filter.' : `Add your first ${entity.singular} to see it here.`}</p>
         {rows.length ? filtersOn && <button className="button button-secondary" type="button" onClick={reset}>Show all</button> : <Link to={`/${entity.key}/new`} className="button button-primary"><Icon name="plus" /> New {entity.singular}</Link>}</div>
-      : view === 'grid' ? <ul className="adm-cards" key={`${group}-${status}-${sort}`}>
+      : view === 'grid' ? <ul className="adm-cards" key={`${group}-${f.count}-${f.sort}`}>
         {filtered.map(row => {
           const price = entity.row.price(row, ctx);
           const thumb = entity.row.thumb(row);
@@ -420,7 +497,7 @@ function ListView({ entity }) {
           </li>;
         })}
       </ul>
-      : <div className="adm-list" role="list" key={`${group}-${status}-${sort}`}>
+      : <div className="adm-list" role="list" key={`${group}-${f.count}-${f.sort}`}>
         <div className="adm-row adm-row-head" aria-hidden="true"><span /><span>Name</span><span>{entity.groupHeader}</span><span>{entity.priceHeader}</span><span>Status</span><span>Updated</span><span /></div>
         {filtered.map(row => {
           const price = entity.row.price(row, ctx);
@@ -545,7 +622,7 @@ function EditView({ entity, id }) {
   const { Form, Preview } = entity;
   return <form className="adm-editor" onSubmit={save} noValidate>
     <div className="adm-head">
-      <div><Link to={`/${entity.key}`} className="adm-back">← {entity.label}</Link><h1>{isNew ? `New ${entity.singular}` : form[titleKey] || 'Untitled'}</h1></div>
+      <div><Link back to={`/${entity.key}`} className="adm-back">← {entity.label}</Link><h1>{isNew ? `New ${entity.singular}` : form[titleKey] || 'Untitled'}</h1></div>
       <div className="adm-head-actions">
         {!isNew && row?.status === 'published' && siteLink(entity.site, entity.publicPath(row, ctx)) && <a className="button button-secondary" href={siteLink(entity.site, entity.publicPath(row, ctx))} target="_blank" rel="noopener noreferrer"><Icon name="external" /> View on {SITES[entity.site].label.toLowerCase()}</a>}
       </div>

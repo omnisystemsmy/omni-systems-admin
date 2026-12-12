@@ -10,9 +10,10 @@ import { Placeholder, CharacterCount } from '@tiptap/extensions';
 import { NodeSelection } from '@tiptap/pm/state';
 import { Icon } from '../../ui/shared';
 import { toast, friendlyError, uploadFile } from '../controls';
-import { ProductNode, CalloutNode, EmbedNode, SlashCommand } from './extensions';
+import { ProductNode, CalloutNode, EmbedNode, FormNode, SlashCommand } from './extensions';
 import ProductPicker from './ProductPicker';
 import EmbedPicker from './EmbedPicker';
+import FormBuilder from './FormBuilder';
 import { parseEmbed } from './embeds';
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/avif'];
@@ -25,10 +26,11 @@ const TEXT_MENU = { placement: 'top', offset: 8 };
 const IMAGE_MENU = { placement: 'bottom', offset: 8 };
 const MARKS = ['bold', 'italic', 'strike', 'code', 'link', 'blockquote'];
 
-const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'draft', uploadRoot = 'blog', placeholder }, ref) {
+const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'draft', uploadRoot = 'blog', placeholder, forms = false }, ref) {
   const [slash, setSlash] = useState(null);
   const [picker, setPicker] = useState(null); // { pos?: number } when open
   const [embedPicker, setEmbedPicker] = useState(null); // { pos?, url? } when open
+  const [formBuilder, setFormBuilder] = useState(null); // { pos?, attrs? } when open (forms: blog articles only)
   const [linking, setLinking] = useState(null); // href being edited
   const [uploading, setUploading] = useState(0);
   const fileRef = useRef(null);
@@ -54,7 +56,8 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
       ProductNode.configure({ onEdit: pos => setPicker({ pos }) }),
       CalloutNode,
       EmbedNode.configure({ onEdit: (pos, url) => setEmbedPicker({ pos, url }) }),
-      SlashCommand.configure({ onState: setSlash, onPick: (item, ed) => pickRef.current?.(item, ed) }),
+      FormNode.configure({ onEdit: (pos, attrs) => setFormBuilder({ pos, attrs }) }),
+      SlashCommand.configure({ onState: setSlash, onPick: (item, ed) => pickRef.current?.(item, ed), forms }),
     ],
     content: value || '',
     contentType: 'markdown',
@@ -110,6 +113,7 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
     if (item.ui === 'image') fileRef.current?.click();
     if (item.ui === 'product') setPicker({});
     if (item.ui === 'embed') setEmbedPicker({});
+    if (item.ui === 'form') setFormBuilder({});
     if (item.ui === 'faq') {
       ed.chain().focus().insertContent([
         { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'FAQ' }] },
@@ -145,6 +149,15 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
       editor.chain().focus().insertEmbed(attrs).run();
     }
     setEmbedPicker(null);
+  }
+
+  function saveForm(attrs) {
+    if (formBuilder?.pos != null) {
+      editor.chain().focus().command(({ tr }) => { tr.setNodeMarkup(formBuilder.pos, undefined, attrs); return true; }).run();
+    } else {
+      editor.chain().focus().insertForm(attrs).run();
+    }
+    setFormBuilder(null);
   }
 
   function chooseProduct(item) {
@@ -226,6 +239,7 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, folder = 'd
       <input ref={fileRef} type="file" accept={IMAGE_TYPES.join(',')} hidden onChange={e => { const f = e.target.files?.[0]; if (f) uploadImage(f); e.target.value = ''; }} />
       {embedPicker && <EmbedPicker initialUrl={embedPicker.url || ''} title={embedPicker.pos != null ? 'Change the video or post' : 'Add a video or post'}
         onPick={chooseEmbed} onClose={() => { setEmbedPicker(null); editor.commands.focus(); }} />}
+      {formBuilder && <FormBuilder initial={formBuilder.attrs || null} onSave={saveForm} onClose={() => { setFormBuilder(null); editor.commands.focus(); }} />}
       {picker && <ProductPicker title={picker.pos != null ? 'Change card' : 'Add a product, service or project card'} onPick={chooseProduct} onClose={() => { setPicker(null); editor.commands.focus(); }} />}
     </div>
   );

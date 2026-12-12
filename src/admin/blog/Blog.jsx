@@ -13,6 +13,7 @@ import { loadCatalog, findItem, PRODUCT_TYPES } from './catalog';
 import { analyse, scoreLabel, slugify, readingMinutes, TITLE_RANGE, DESC_RANGE } from './seo';
 import { ScoreBadge, ScoreSummary, Counter, SerpPreview, SeoChecks } from '../SeoUi';
 import { BlogPerformance, RowMetrics, StatsPanel, metricsOf, useBlogStats } from './Stats';
+import { FilterChips, FilterMenu, SEO_BANDS, SortMenu, byDate, byNum, byText, seoBand, useListFilters, useSessionState, yesNo } from '../filters';
 import './blog.css';
 
 const MISSING = ['PGRST205', '42P01'];
@@ -67,25 +68,80 @@ export default function Blog({ view, Link, navigate, setLeaveGuard }) {
 /* ====================================================================== */
 
 const FILTERS = [['all', 'All'], ['published', 'Live'], ['scheduled', 'Scheduled'], ['draft', 'Drafts']];
-const SORTS = { recent: 'Recently edited', views: 'Most viewed', clicks: 'Most product clicks', leads: 'Most leads' };
+const BLOG_SORTS = [
+  { value: 'published-old', label: 'Publish date, earliest first', hint: 'default', icon: 'calendar', group: 'Date' },
+  { value: 'published', label: 'Publish date, latest first', icon: 'calendar', group: 'Date' },
+  { value: 'recent', label: 'Recently edited', icon: 'clock', group: 'Date' },
+  { value: 'edited-old', label: 'Least recently edited', icon: 'clock', group: 'Date' },
+  { value: 'created', label: 'Newest first', hint: 'created', icon: 'plus', group: 'Date' },
+  { value: 'created-old', label: 'Oldest first', hint: 'created', icon: 'plus', group: 'Date' },
+  { value: 'az', label: 'Title, A to Z', icon: 'arrow', group: 'Name' },
+  { value: 'za', label: 'Title, Z to A', icon: 'arrow', group: 'Name' },
+  { value: 'featured', label: 'Featured first', icon: 'star', group: 'Content' },
+  { value: 'seo', label: 'SEO score, highest', icon: 'award', group: 'Content' },
+  { value: 'seo-low', label: 'SEO score, lowest', icon: 'award', group: 'Content' },
+  { value: 'words', label: 'Longest first', hint: 'words', icon: 'file', group: 'Content' },
+  { value: 'words-low', label: 'Shortest first', hint: 'words', icon: 'file', group: 'Content' },
+  { value: 'views', label: 'Most viewed', icon: 'eye', group: 'Performance' },
+  { value: 'clicks', label: 'Most product clicks', icon: 'pointer', group: 'Performance' },
+  { value: 'leads', label: 'Most leads', icon: 'mail', group: 'Performance' },
+];
+const pubAt = r => (r.state === 'draft' ? null : r.post.published_at);
+const BLOG_SORT_BY = {
+  recent: byDate(r => r.post.updated_at), 'edited-old': byDate(r => r.post.updated_at, 1),
+  created: byDate(r => r.post.created_at), 'created-old': byDate(r => r.post.created_at, 1),
+  // Drafts have no publish date yet: they go after every live and scheduled article.
+  published: byDate(pubAt), 'published-old': byDate(pubAt, 1),
+  az: byText(r => r.post.title), za: (a, b) => byText(r => r.post.title)(b, a),
+  featured: (a, b) => Number(b.post.featured) - Number(a.post.featured) || byDate(r => r.post.updated_at)(a, b),
+  seo: byNum(r => r.seo.score), 'seo-low': byNum(r => r.seo.score, 1),
+  words: byNum(r => r.post.word_count), 'words-low': byNum(r => r.post.word_count, 1),
+  views: byNum(r => r.m.views), clicks: byNum(r => r.m.clicks), leads: byNum(r => r.m.leads),
+};
 
 function List({ blog, Link }) {
-  const [filter, setFilter] = useState('all');
-  const [lang, setLang] = useState(() => new URLSearchParams(window.location.search).get('lang') || 'all');
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState('recent');
-  const [days, setDays] = useState(30);
+  const asked = new URLSearchParams(window.location.search).get('lang');
+  const [filter, setFilter] = useSessionState('blog:show', 'all');
+  const [lang, setLang] = useSessionState('blog:lang', 'all', asked || undefined);
+  const [query, setQuery] = useSessionState('blog:query', '');
+  const [days, setDays] = useSessionState('blog:days', 30);
+  const [view, setView] = useState(() => { try { return localStorage.getItem('adm-view:blog') === 'grid' ? 'grid' : 'list'; } catch { return 'list'; } });
+  const chooseView = v => { setView(v); try { localStorage.setItem('adm-view:blog', v); } catch { /* storage blocked */ } };
   const perf = useBlogStats(days);
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const defs = useMemo(() => {
+    const cats = [...new Set(blog.posts.map(p => p.category).filter(Boolean))].sort();
+    const tags = [...new Set(blog.posts.flatMap(p => p.tags || []))].sort((a, b) => a.localeCompare(b));
+    return [
+      { key: 'category', label: 'Category', icon: 'folder', type: 'options', get: r => r.post.category, options: cats.map(c => ({ value: c, label: c })) },
+      { key: 'date', label: 'Date', icon: 'calendar', type: 'date', future: true, fields: [
+        { value: 'updated', label: 'Edited', get: r => r.post.updated_at },
+        { value: 'created', label: 'Created', get: r => r.post.created_at },
+        { value: 'published', label: 'Publish date', get: r => (r.post.status === 'published' ? r.post.published_at : null) },
+      ] },
+      yesNo('featured', 'Featured', r => r.post.featured, ['Featured', 'Not featured'], 'star'),
+      { key: 'seo', label: 'SEO score', icon: 'award', type: 'options', get: r => seoBand(r.seo.score), options: SEO_BANDS },
+      { key: 'edition', label: 'Translation', icon: 'globe', type: 'options', get: r => (r.other ? 'has' : 'missing'), options: [{ value: 'has', label: 'Has the other language' }, { value: 'missing', label: 'Not translated yet' }] },
+      yesNo('cover', 'Cover image', r => r.post.cover_url, ['Has a cover', 'No cover'], 'image'),
+      yesNo('index', 'Google', r => !r.post.noindex, ['Shown to Google', 'Hidden (noindex)'], 'search'),
+      yesNo('keyword', 'Focus keyword', r => r.post.focus_keyword, ['Set', 'Missing'], 'tag'),
+      { key: 'words', label: 'Word count', icon: 'file', type: 'range', unit: 'words', step: 100, get: r => r.post.word_count },
+      { key: 'tags', label: 'Tags', icon: 'tag', type: 'options', get: r => r.post.tags || [], options: tags.map(t => ({ value: t, label: t })) },
+    ];
+  }, [blog.posts]);
+  const f = useListFilters(defs, { sortKey: 'adm-sort:blog-v2', sorts: BLOG_SORTS, defaultSort: 'published-old', persistKey: 'blog' });
+  const sorts = BLOG_SORTS.map(s => (s.group === 'Performance' ? { ...s, hint: `${days} days` } : s));
   const inLang = useMemo(() => blog.posts.filter(p => lang === 'all' || langOf(p) === lang), [blog.posts, lang]);
-  const rows = useMemo(() => {
+  const base = useMemo(() => {
     const q = query.toLowerCase().trim();
     return inLang
       .map(post => ({ post, state: postState(post), seo: analyse(post), other: findTranslation(post, blog.posts), m: metricsOf(perf.stats, post.id) }))
-      .filter(row => (filter === 'all' || row.state === filter) && (!q || `${row.post.title} ${row.post.category} ${row.post.tags.join(' ')} ${row.post.focus_keyword || ''}`.toLowerCase().includes(q)))
-      .sort((a, b) => (sort === 'recent' ? 0 : b.m[sort] - a.m[sort]));
-  }, [inLang, blog.posts, filter, query, sort, perf.stats]);
+      .filter(row => (filter === 'all' || row.state === filter) && (!q || `${row.post.title} ${row.post.category} ${row.post.tags.join(' ')} ${row.post.focus_keyword || ''}`.toLowerCase().includes(q)));
+  }, [inLang, blog.posts, filter, query, perf.stats]);
+  const rows = useMemo(() => [...f.apply(base)].sort(BLOG_SORT_BY[f.sort] || BLOG_SORT_BY['published-old']), [base, f.apply, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  const narrowed = f.count > 0 || filter !== 'all' || lang !== 'all' || query.trim();
+  const resetAll = () => { f.clearAll(); setFilter('all'); setLang('all'); setQuery(''); };
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([key]) => [key, key === 'all' ? inLang.length : inLang.filter(p => postState(p) === key).length])), [inLang]);
   const langCounts = useMemo(() => ({ all: blog.posts.length, en: blog.posts.filter(p => langOf(p) === 'en').length, ms: blog.posts.filter(p => langOf(p) === 'ms').length }), [blog.posts]);
 
@@ -115,14 +171,38 @@ function List({ blog, Link }) {
       <div className="adm-seg" role="radiogroup" aria-label="Show">
         {FILTERS.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label} <small>{counts[key]}</small></button>)}
       </div>
-      <label className="bl-sort"><Icon name="sort" /><span className="sr-only">Sort</span>
-        <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort articles">
-          {Object.entries(SORTS).map(([key, label]) => <option key={key} value={key}>{label}{key !== 'recent' ? ` (${days} days)` : ''}</option>)}
-        </select>
-      </label>
       <label className="adm-search"><Icon name="search" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search articles" aria-label="Search articles" /></label>
+      <div className="lf-tools">
+        <FilterMenu f={f} rows={base} />
+        <SortMenu f={{ ...f, sorts }} />
+        <div className="adm-viewtoggle" role="group" aria-label="Layout">
+          {[['list', 'list', 'List view'], ['grid', 'grid', 'Grid view']].map(([v, icon, label]) => <button key={v} type="button" aria-pressed={view === v} aria-label={label} title={label} onClick={() => chooseView(v)}><Icon name={icon} /></button>)}
+        </div>
+      </div>
     </div>
-    {rows.length ? <div className="adm-list bl-list">
+    <div className="adm-showing">
+      <p aria-live="polite">Showing <b>{rows.length}</b> of {blog.posts.length} articles</p>
+      <FilterChips f={f} />
+    </div>
+    {rows.length && view === 'grid' ? <ul className="adm-cards bl-cards">
+      {rows.map(({ post, state, seo, other, m }) => <li className="adm-card-item" key={post.id}>
+        <Link to={`/blog/${post.id}`} className={`adm-card-media bl-card-media${post.cover_url ? '' : ' is-empty'}`} tabIndex={-1} aria-hidden="true">
+          {post.cover_url ? <img src={post.cover_url} alt="" loading="lazy" /> : <Icon name="file" />}
+          <span className={`bl-lang is-${langOf(post)}`}>{LANGS[langOf(post)].short}</span>
+        </Link>
+        <div className="adm-card-body">
+          <small className="adm-card-group">{post.category}{post.featured && <> · <Icon name="star" /> Featured</>}</small>
+          <Link to={`/blog/${post.id}`} className="adm-card-title">{post.title || 'Untitled'}</Link>
+          <small className="adm-card-meta">{state === 'draft' ? `Edited ${fmtDate(post.updated_at)}` : state === 'scheduled' ? `Goes live ${fmtWhen(post.published_at)}` : `Live since ${fmtDate(post.published_at)}`}</small>
+          <small className="adm-card-meta">{post.word_count.toLocaleString('en-MY')} words{other ? ` · ${LANGS[langOf(other)].short} edition` : langOf(post) === 'en' ? ' · no Malay edition' : ''}{state === 'published' && perf.stats ? ` · ${m.views.toLocaleString('en-MY')} views` : ''}</small>
+          <div className="adm-card-foot"><ScoreBadge score={seo.score} /><span className={`adm-pill bl-state is-${state}`}>{STATE_LABEL[state]}</span></div>
+        </div>
+        <div className="adm-row-actions">
+          {state === 'published' && <a className="adm-icon-btn" href={postUrl(post.slug, langOf(post))} target="_blank" rel="noreferrer" title="Open on the site"><Icon name="external" /><span className="sr-only">Open on the site</span></a>}
+          <button type="button" className="adm-icon-btn" title="Delete" onClick={() => setConfirm(post)}><Icon name="trash" /><span className="sr-only">Delete</span></button>
+        </div>
+      </li>)}
+    </ul> : rows.length ? <div className="adm-list bl-list">
       {rows.map(({ post, state, seo, other, m }) => <div className="bl-row" key={post.id}>
         <Link to={`/blog/${post.id}`} className="adm-thumb bl-thumb" tabIndex={-1} aria-hidden="true">{post.cover_url ? <img src={post.cover_url} alt="" loading="lazy" /> : <Icon name="file" />}</Link>
         <div className="adm-row-title">
@@ -141,9 +221,11 @@ function List({ blog, Link }) {
         </div>
       </div>)}
     </div> : <div className="adm-empty">
-      <h2>{blog.posts.length ? 'Nothing here.' : 'No articles yet.'}</h2>
-      <p>Write guides that answer what your buyers search for, then point them to your ebooks, courses, apps and services.</p>
-      <Link to="/blog/new" className="button button-primary"><Icon name="plus" /> Write the first article</Link>
+      <h2>{blog.posts.length ? 'Nothing matches.' : 'No articles yet.'}</h2>
+      {blog.posts.length && narrowed ? <><p>No article fits these filters. Try fewer filters or a different search.</p>
+        <button type="button" className="button button-secondary" onClick={resetAll}>Clear all filters</button></>
+        : <><p>Write guides that answer what your buyers search for, then point them to your ebooks, courses, apps and services.</p>
+          <Link to="/blog/new" className="button button-primary"><Icon name="plus" /> Write the first article</Link></>}
     </div>}
     {confirm && <ConfirmDialog title="Delete this article?" text={`“${confirm.title}” will be removed from the blog. This cannot be undone.`} busy={busy} onConfirm={remove} onCancel={() => setConfirm(null)} />}
   </>;
@@ -328,7 +410,7 @@ function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveG
 
   return <div className="bl-editor-page">
     <div className="bl-topbar">
-      <Link to="/blog" className="bl-back"><Icon name="arrow" /> Articles</Link>
+      <Link back to="/blog" className="bl-back"><Icon name="arrow" /> Articles</Link>
       <span className={`adm-pill bl-state is-${state}`}>{STATE_LABEL[state]}</span>
       <span className="bl-edition" role="group" aria-label="Edition">
         <b aria-current="true" title={LANGS[form.lang].label}>{LANGS[form.lang].short}</b>
@@ -353,7 +435,7 @@ function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveG
         <textarea rows={1} className="bl-excerpt" value={form.excerpt} onChange={e => set('excerpt', e.target.value.slice(0, 400))}
           placeholder="One or two sentences: who this is for and what they will get. Shown under the title, in the blog list and in search."
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); editorRef.current?.focus(); } }} aria-label="Summary" />
-        <RichEditor ref={editorRef} value={form.content} onChange={md => set('content', md)} folder={form.slug || 'draft'} />
+        <RichEditor ref={editorRef} value={form.content} onChange={md => set('content', md)} folder={form.slug || 'draft'} forms />
       </div>
 
       <aside className="bl-side" aria-label="Article settings">
@@ -405,26 +487,42 @@ function Editor({ post, newLang = 'en', posts, reload, Link, navigate, setLeaveG
 
 /* ---------- Cover ---------- */
 
+// The cover: drag an image file onto it (or paste one, or click) to add or replace it.
 function Cover({ form, set }) {
   const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
   const fileRef = useRef(null);
   const upload = async file => {
-    if (!file) return;
+    if (!file || busy) return;
+    if (!file.type.startsWith('image/')) { toast('Drop an image file: PNG, JPG, WebP or AVIF.', 'error'); return; }
     setBusy(true);
-    try { set('cover_url', await uploadFile('covers', file, `blog/${form.slug || 'draft'}`)); toast('Cover added.'); }
+    try { set('cover_url', await uploadFile('covers', file, `blog/${form.slug || 'draft'}`)); toast(form.cover_url ? 'Cover replaced.' : 'Cover added.'); }
     catch (error) { toast(friendlyError(error), 'error'); }
     finally { setBusy(false); }
   };
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  const drop = {
+    onDragEnter: e => { if (!hasFiles(e)) return; e.preventDefault(); depth.current += 1; setOver(true); },
+    onDragOver: e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; },
+    onDragLeave: e => { if (!hasFiles(e)) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setOver(false); },
+    onDrop: e => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); depth.current = 0; setOver(false); upload(e.dataTransfer.files?.[0]); },
+    onPaste: e => { const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/')); if (file) { e.preventDefault(); upload(file); } },
+  };
   const input = <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />;
   if (!form.cover_url) {
-    return <div className="bl-cover-empty" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files?.[0]); }}>
-      <button type="button" className="bl-ghost" onClick={() => fileRef.current?.click()} disabled={busy}><Icon name="image" /> {busy ? 'Uploading…' : 'Add cover image'}</button>
+    return <div className={`bl-drop${over ? ' is-over' : ''}${busy ? ' is-busy' : ''}`} {...drop} role="button" tabIndex={0} aria-label="Add cover image: drop, paste or choose a file"
+      onClick={() => !busy && fileRef.current?.click()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}>
+      <span className="bl-drop-icon"><Icon name={busy ? 'upload' : 'image'} /></span>
+      <b>{busy ? 'Uploading…' : over ? 'Drop to add the cover' : 'Drag a cover image here'}</b>
+      {!busy && !over && <span>or <u>choose a file</u>, or paste one with Ctrl+V</span>}
       <small>1200×630 works best for Google and social shares. PNG, JPG, WebP or AVIF, up to 5 MB.</small>
       {input}
     </div>;
   }
-  return <div className="bl-cover">
+  return <div className={`bl-cover${over ? ' is-over' : ''}`} {...drop} tabIndex={-1}>
     <img src={form.cover_url} alt={form.cover_alt || ''} />
+    {(over || busy) && <div className="bl-cover-drop" aria-live="polite"><Icon name="upload" /><b>{busy ? 'Uploading…' : 'Drop to replace the cover'}</b></div>}
     <div className="bl-cover-tools">
       <button type="button" className="button button-secondary bl-small" onClick={() => fileRef.current?.click()} disabled={busy}>{busy ? 'Uploading…' : 'Replace'}</button>
       <button type="button" className="button button-secondary bl-small" onClick={() => set('cover_url', '')}>Remove</button>

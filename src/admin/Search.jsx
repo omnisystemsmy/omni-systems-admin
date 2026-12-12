@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from '../ui/shared';
 import { Delta, RankBars, compact, nf } from './Dashboard';
+import { FilterChips, FilterMenu, SortMenu, byNum, byText, useListFilters, yesNo } from './filters';
 
 const RANGES = [[7, '7 days'], [28, '28 days'], [90, '90 days']];
 const pct1 = n => `${(n * 100).toFixed(1)}%`;
@@ -99,17 +100,44 @@ function Setup({ data }) {
   </Card>;
 }
 
+const posBand = p => (p <= 3 ? 'top3' : p <= 10 ? 'page1' : p <= 20 ? 'page2' : 'deep');
+const QUERY_DEFS = [
+  { key: 'position', label: 'Position on Google', icon: 'award', type: 'options', get: r => posBand(r.position), options: [{ value: 'top3', label: 'Top 3' }, { value: 'page1', label: '4 to 10 (page 1)' }, { value: 'page2', label: '11 to 20 (page 2)' }, { value: 'deep', label: 'Beyond 20' }] },
+  yesNo('brand', 'Brand searches', r => /omni/i.test(r.query), ['Mentions Omni', 'Other searches'], 'star'),
+  yesNo('clicked', 'Clicks', r => r.clicks > 0, ['Got clicks', 'No clicks yet'], 'pointer'),
+  { key: 'impressions', label: 'Impressions', icon: 'eye', type: 'range', step: 10, get: r => r.impressions },
+  { key: 'ctr', label: 'Click-through rate', icon: 'activity', type: 'range', unit: '%', step: 0.5, get: r => Math.round(r.ctr * 1000) / 10 },
+  { key: 'words', label: 'Words in the search', icon: 'search', type: 'range', unit: 'words', get: r => r.query.trim().split(/\s+/).length },
+];
+const QUERY_SORTS = [
+  { value: 'clicks', label: 'Most clicks', icon: 'pointer', group: 'Traffic' },
+  { value: 'impressions', label: 'Most impressions', icon: 'eye', group: 'Traffic' },
+  { value: 'ctr', label: 'Highest click-through rate', icon: 'activity', group: 'Traffic' },
+  { value: 'position', label: 'Best position', icon: 'award', group: 'Position' },
+  { value: 'position-low', label: 'Worst position', icon: 'award', group: 'Position' },
+  { value: 'az', label: 'Keyword, A to Z', icon: 'arrow', group: 'Keyword' },
+  { value: 'za', label: 'Keyword, Z to A', icon: 'arrow', group: 'Keyword' },
+];
+const QUERY_SORT_BY = {
+  clicks: byNum(r => r.clicks), impressions: byNum(r => r.impressions), ctr: byNum(r => r.ctr),
+  position: byNum(r => r.position, 1), 'position-low': byNum(r => r.position),
+  az: byText(r => r.query), za: (a, b) => byText(r => r.query)(b, a),
+};
+
 function QueryTable({ rows }) {
   const [filter, setFilter] = useState('');
-  const [sort, setSort] = useState('clicks');
-  const shown = useMemo(() => {
-    const f = filter.trim().toLowerCase();
-    const list = f ? rows.filter(r => r.query.toLowerCase().includes(f)) : [...rows];
-    return list.sort((a, b) => (sort === 'position' ? a.position - b.position : b[sort] - a[sort])).slice(0, 100);
-  }, [rows, filter, sort]);
-  const th = (key, label) => <th scope="col" className="dash-num"><button type="button" className={`sc-sort${sort === key ? ' is-on' : ''}`} onClick={() => setSort(key)}>{label}</button></th>;
+  const f = useListFilters(QUERY_DEFS, { sortKey: 'adm-sort:search', sorts: QUERY_SORTS, defaultSort: 'clicks' });
+  const base = useMemo(() => { const q = filter.trim().toLowerCase(); return q ? rows.filter(r => r.query.toLowerCase().includes(q)) : rows; }, [rows, filter]);
+  const matched = useMemo(() => [...f.apply(base)].sort(QUERY_SORT_BY[f.sort] || QUERY_SORT_BY.clicks), [base, f.apply, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = matched.slice(0, 100);
+  const sort = f.sort;
+  const th = (key, label) => <th scope="col" className="dash-num"><button type="button" className={`sc-sort${sort === key ? ' is-on' : ''}`} onClick={() => f.setSort(key)}>{label}</button></th>;
   return <Card id="sc-queries" title="Keywords" className="dash-span-2" aside={<span className="dash-chip">{nf.format(rows.length)} searches</span>}>
-    <label className="sc-filter"><Icon name="search" /><input value={filter} onChange={event => setFilter(event.target.value)} placeholder="Filter keywords, e.g. website, puchong" aria-label="Filter keywords" /></label>
+    <div className="sc-tools">
+      <label className="sc-filter"><Icon name="search" /><input value={filter} onChange={event => setFilter(event.target.value)} placeholder="Filter keywords, e.g. website, puchong" aria-label="Filter keywords" /></label>
+      <div className="lf-tools"><FilterMenu f={f} rows={base} /><SortMenu f={f} /></div>
+    </div>
+    {f.count > 0 && <div className="adm-showing"><p aria-live="polite">Showing <b>{nf.format(matched.length)}</b> of {nf.format(rows.length)} keywords</p><FilterChips f={f} /></div>}
     {shown.length ? <div className="dash-table-wrap is-scroll sc-scroll"><table className="dash-table is-rows">
       <thead><tr><th scope="col">Keyword</th>{th('clicks', 'Clicks')}{th('impressions', 'Impressions')}{th('ctr', 'CTR')}{th('position', 'Position')}</tr></thead>
       <tbody>{shown.map(r => <tr key={r.query}>

@@ -2,6 +2,7 @@
 //   :::product {type="service" slug="x"} :::       (atom: a card for a website product, service or portfolio project)
 //   :::callout {type="tip"}\n…\n:::                 (container with rich content)
 //   :::embed {url="…" caption="…"} :::           (atom: a YouTube video or social post, see embeds.js)
+//   :::form {title="…" fields="…"} :::            (atom: a form readers fill in on the site, emailed to the studio, see forms.js)
 import { Node, Extension, mergeAttributes, createAtomBlockMarkdownSpec, createBlockMarkdownSpec } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent } from '@tiptap/react';
 import Suggestion from '@tiptap/suggestion';
@@ -9,6 +10,7 @@ import { PluginKey } from '@tiptap/pm/state';
 import { useEffect, useState } from 'react';
 import { loadCatalog, findItem, PRODUCT_TYPES } from './catalog';
 import { parseEmbed, youtubeThumb } from './embeds';
+import { FIELD_TYPES, formFromAttrs } from './forms';
 
 /* ---------- Product card ---------- */
 
@@ -167,6 +169,54 @@ export const EmbedNode = Node.create({
   ...createAtomBlockMarkdownSpec({ nodeName: 'embed', requiredAttributes: ['url'], allowedAttributes: ['url', 'caption'] }),
 });
 
+/* ---------- Form: readers fill it in on the site ---------- */
+
+function FormView({ node, deleteNode, selected, extension, getPos }) {
+  const form = formFromAttrs(node.attrs);
+  return (
+    <NodeViewWrapper className={`bl-formblock${selected ? ' is-selected' : ''}`} data-drag-handle contentEditable={false}>
+      <div className="bl-formblock-bar" aria-hidden="true" />
+      <div className="bl-formblock-body" onDoubleClick={() => extension.options.onEdit?.(getPos(), node.attrs)}>
+        <span className="bl-formblock-kind">Form · emailed to you</span>
+        <strong>{form.title || 'Tell us what you need'}</strong>
+        {form.intro && <p>{form.intro}</p>}
+        <div className="bl-formblock-fields">
+          {form.fields.length ? form.fields.map((f, i) => <span key={i} className="bl-formblock-field" title={FIELD_TYPES[f.type]?.label}>
+            <i aria-hidden="true">{FIELD_TYPES[f.type]?.icon}</i>{f.label}{f.required && <b aria-label="required">*</b>}
+          </span>) : <span className="bl-muted">No fields yet: this form will not show on the site.</span>}
+        </div>
+        <span className="bl-formblock-btn">{form.button || 'Send'} →</span>
+      </div>
+      <div className="bl-node-tools">
+        <button type="button" onClick={() => extension.options.onEdit?.(getPos(), node.attrs)}>Edit form</button>
+        <button type="button" onClick={deleteNode} aria-label="Remove form">Remove</button>
+      </div>
+    </NodeViewWrapper>
+  );
+}
+
+export const FormNode = Node.create({
+  name: 'form',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  selectable: true,
+  addOptions() { return { onEdit: null }; },
+  addAttributes() {
+    const attr = name => ({ default: '', parseHTML: el => el.getAttribute(`data-${name}`) || '' });
+    return { title: attr('title'), intro: attr('intro'), button: attr('button'), success: attr('success'), fields: attr('fields') };
+  },
+  parseHTML() { return [{ tag: 'div[data-form]' }]; },
+  renderHTML({ HTMLAttributes, node }) {
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-form': '', ...Object.fromEntries(Object.entries(node.attrs).map(([k, v]) => [`data-${k}`, v])) })];
+  },
+  addNodeView() { return ReactNodeViewRenderer(FormView); },
+  addCommands() {
+    return { insertForm: attrs => ({ commands }) => commands.insertContent([{ type: this.name, attrs }, { type: 'paragraph' }]) };
+  },
+  ...createAtomBlockMarkdownSpec({ nodeName: 'form', allowedAttributes: ['title', 'intro', 'button', 'success', 'fields'] }),
+});
+
 /* ---------- Slash menu ---------- */
 
 // Each command runs after the "/query" text has been deleted. `ui` lets a command open a picker (image, product).
@@ -184,12 +234,14 @@ export const SLASH_ITEMS = [
   { id: 'product', title: 'Product, service or project', hint: 'Card for a product, service or portfolio project', icon: 'tag', keys: 'product sell buy service portfolio project work case cta card', ui: 'product' },
   { id: 'embed', title: 'Video or post', hint: 'YouTube video, or a post from Instagram, Facebook, Threads, LinkedIn or TikTok', icon: 'play', keys: 'embed video youtube social post instagram facebook threads linkedin tiktok twitter x reel', ui: 'embed' },
   { id: 'faq', title: 'FAQ section', hint: 'H2 “FAQ” and a first question', icon: 'message', keys: 'faq questions', ui: 'faq' },
+  { id: 'form', title: 'Form or quote request', hint: 'Readers fill it in on the site; it is emailed to you', icon: 'mail', keys: 'form quote request enquiry inquiry lead contact sebut harga borang', ui: 'form', blogOnly: true },
 ];
 
-export const filterSlash = query => {
+export const filterSlash = (query, forms = false) => {
   const q = query.toLowerCase().trim();
-  if (!q) return SLASH_ITEMS;
-  return SLASH_ITEMS.filter(item => item.title.toLowerCase().includes(q) || item.keys.includes(q));
+  const items = forms ? SLASH_ITEMS : SLASH_ITEMS.filter(item => !item.blogOnly);
+  if (!q) return items;
+  return items.filter(item => item.title.toLowerCase().includes(q) || item.keys.includes(q));
 };
 
 /**
@@ -198,9 +250,9 @@ export const filterSlash = query => {
  */
 export const SlashCommand = Extension.create({
   name: 'slashCommand',
-  addOptions() { return { onState: () => {}, onPick: () => {} }; },
+  addOptions() { return { onState: () => {}, onPick: () => {}, forms: false }; },
   addProseMirrorPlugins() {
-    const { onState, onPick } = this.options;
+    const { onState, onPick, forms } = this.options;
     let state = null;
     const emit = next => { state = next; onState(next); };
     return [Suggestion({
@@ -212,7 +264,7 @@ export const SlashCommand = Extension.create({
         const $from = s.doc.resolve(range.from);
         return $from.parent.type.name === 'paragraph';
       },
-      items: ({ query }) => filterSlash(query),
+      items: ({ query }) => filterSlash(query, forms),
       command: ({ editor, range, props }) => {
         editor.chain().focus().deleteRange(range).run();
         onPick(props, editor);
