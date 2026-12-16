@@ -14,6 +14,7 @@ export function friendlyError(error) {
   if (/slug_check/.test(message)) return 'Slug can only use lowercase letters, numbers and single dashes.';
   if (/code_check/.test(message)) return 'Code must look like WEB-11.';
   if (error?.code === '23503') return 'Something still uses this. Move or delete the services and projects in it first.';
+  if (['PGRST205', '42P01'].includes(error?.code)) return /web_(sections|industries|faq|settings)/.test(message) ? 'Not set up yet: run supabase/setup-sections.sql in the Supabase SQL Editor once.' : 'This table is not set up yet in Supabase.';
   if (/row-level security/i.test(message)) return 'Your account is not allowed to make this change.';
   if (/Failed to fetch|NetworkError/i.test(message)) return 'Cannot reach Supabase. Check your connection and try again.';
   return message;

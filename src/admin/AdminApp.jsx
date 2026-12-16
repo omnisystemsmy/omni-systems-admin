@@ -638,7 +638,7 @@ function EditView({ entity, id }) {
         <section className="adm-card">
           <h2>Publishing</h2>
           <Segmented label="Status" value={form.status} onChange={value => set('status', value)} options={[['draft', 'Draft'], ['published', 'Published']]} />
-          <Switch label="Featured" hint="Shown first where featured items are highlighted." checked={form.featured} onChange={value => set('featured', value)} />
+          <Switch label="Featured" hint={entity.featuredHint || 'Shown first where featured items are highlighted.'} checked={form.featured} onChange={value => set('featured', value)} />
           <Field label="Position" hint="Lower numbers show first."><input type="number" value={form.sort_order} onChange={event => set('sort_order', event.target.value)} /></Field>
           {!isNew && row && <dl className="adm-meta"><div><dt>Created</dt><dd>{fmtDate(row.created_at)}</dd></div><div><dt>Updated</dt><dd>{fmtDate(row.updated_at)}</dd></div></dl>}
         </section>

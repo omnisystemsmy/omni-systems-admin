@@ -1,15 +1,168 @@
 /*
- * Omni Systems signatures for the admin (2026-12-05).
+ * The admin in the website's design (omnisystems.my revamp, 2026-12-15).
  *
- * Loaded last (src/main.jsx), on top of the token swap in site.css, so the
- * admin reads like omnisystems.my without touching each component: the
- * four-colour hairline, four-dot eyebrows, one logo colour per KPI and
- * sidebar section, soft four-colour light behind each page head, Omni card
- * shadows and lift, and the Playfair accent in headings. Colour stays sparse
- * and balanced: the four always appear together, none leads.
+ * Loaded last (src/main.jsx), on top of site.css and the admin's own sheets,
+ * so the admin reads like the website without rewriting each component:
+ *
+ *  - One typeface, Inter, for every heading, label, code and price; JetBrains
+ *    Mono only for real code (code, kbd, pre). No uppercase mono labels: small
+ *    labels are 13px medium, sentence case.
+ *  - Omni Blue #0866FF owns actions: primary buttons, links, focus rings,
+ *    checked switches. Hover is #0757D9.
+ *  - Active and selected states are a light grey fill (ink at 10%) with ink
+ *    text, identical in both themes, never black.
+ *  - 8px corners on buttons, inputs, chips and icon keys; 12px on cards. No
+ *    pills, no shadows, hairlines (#E5E7EB) instead.
+ *  - The logo's four colours only as a set: the hairline at the top. No single
+ *    colour dots per section or per figure, no coloured light behind headings.
  */
+:root {
+  --primary: #0866ff;
+  --primary-hover: #0757d9;
+  --primary-ink: #0762f5;
+  --active-bg: rgba(17, 17, 17, 0.1);
+  --ring: rgba(8, 102, 255, 0.14);
+  /* No pills: the site's buttons, chips, tabs and fields have 8px corners. */
+  --r-pill: 8px;
+}
+:root[data-theme='dark'] {
+  --primary-ink: #6ea3ff;
+  --active-bg: rgba(240, 240, 241, 0.1);
+  --ring: rgba(8, 102, 255, 0.32);
+}
 
-/* ---- Brand ------------------------------------------------------------- */
+/* ---- Type ---------------------------------------------------------------- */
+body,
+.adm {
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+}
+code,
+kbd,
+pre,
+.bl-prose code,
+.bl-prose pre,
+.bl-panel kbd,
+.soc-setup code,
+.dash-note code,
+.adm-banner code {
+  font-family: var(--font-code);
+}
+::selection {
+  background: rgba(8, 102, 255, 0.2);
+  color: inherit;
+}
+:focus-visible,
+.adm-side a:focus-visible,
+.adm-switch-row input:focus-visible + i,
+.sf-sort-trigger:focus-visible,
+.share-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.adm h1 {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.adm h1 em {
+  font-family: inherit;
+  font-style: normal;
+  font-weight: inherit;
+}
+
+/* Small labels: sentence case, Inter, no tracking (were uppercase mono). */
+.eyebrow,
+.adm-back,
+.adm-row-head,
+.adm-price,
+.adm-pill,
+.adm-loading,
+.adm-meta dt,
+.adm-preview-media i,
+.adm-savebar-inner > span,
+.adm-preview-app-top i,
+.adm-preview-body small,
+.adm-skill-group small,
+.adm-side-label,
+.adm-notif-label,
+.adm-cmd-group,
+.dash-label,
+.dash-chip,
+.dash-link-btn,
+.dash-table th,
+.dash-site,
+.adm-stack-group small,
+.gbp-reply small,
+.gbp-posts small,
+.adm-showing p,
+.adm-card-group,
+.adm-item-bar b,
+.adm-seg small,
+.adm-row-title small,
+.adm-brand b,
+.adm-auth-brand b,
+.lf-sort-head,
+.lf-pair label span,
+.bl-checks h3,
+.breadcrumbs,
+.suggest-label,
+.sf-results,
+.sf-sort-label,
+.sf-menu-head,
+.sf-badge,
+.sf-flag,
+.footer h4 {
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.eyebrow,
+.adm-row-head,
+.adm-side-label,
+.adm-notif-label,
+.adm-cmd-group,
+.dash-label,
+.dash-table th,
+.adm-meta dt,
+.adm-card-group,
+.adm-stack-group small,
+.adm-skill-group small,
+.lf-sort-head,
+.bl-checks h3 {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.eyebrow::before,
+.eyebrow-light::before {
+  display: none;
+}
+.adm-pill,
+.adm-price,
+.adm-preview-media i,
+.adm-preview-app-top i,
+.adm-preview-body small,
+.dash-chip,
+.dash-site {
+  font-size: 12px;
+}
+.adm-row-title small {
+  font-size: 12px;
+}
+.adm-item-bar b {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Card titles: a heading, as on the site's sections ("Buttons and links"). */
+.adm-card h2 {
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+/* ---- Brand and the four-colour hairline --------------------------------- */
 .adm-brand img,
 .adm-auth-brand img {
   width: 26px;
@@ -20,16 +173,15 @@
 .adm-brand,
 .adm-auth-brand {
   font-size: 15px;
-  letter-spacing: -0.04em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 .adm-brand b,
 .adm-auth-brand b {
   margin-left: 2px;
-  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 400;
 }
-
-/* The logo's four colours as one hairline, as on the site's header and footer. */
-.adm-side::before,
 .adm-topbar::before,
 .adm-auth-card::before {
   content: '';
@@ -39,247 +191,315 @@
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(90deg, var(--omni-cyan) 0 25%, var(--omni-blue) 25% 50%, var(--omni-yellow) 50% 75%, var(--omni-red) 75% 100%);
-  transform-origin: left;
-  animation: omni-bar-in 1.2s cubic-bezier(0.77, 0, 0.175, 1) both;
+}
+.adm-side::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--omni-cyan) 0 25%, var(--omni-blue) 25% 50%, var(--omni-yellow) 50% 75%, var(--omni-red) 75% 100%);
 }
 .adm-auth-card {
   position: relative;
   overflow: hidden;
-  border-radius: var(--r-xl);
-}
-@keyframes omni-bar-in {
-  from {
-    transform: scaleX(0);
-  }
+  border-radius: 12px;
 }
 
-/* ---- Eyebrows: four dots instead of one square ------------------------- */
-.eyebrow::before {
-  width: 27px;
-  height: 6px;
-  background:
-    radial-gradient(circle at 3px 3px, var(--omni-cyan) 2.6px, transparent 3.1px),
-    radial-gradient(circle at 10px 3px, var(--omni-blue) 2.6px, transparent 3.1px),
-    radial-gradient(circle at 17px 3px, var(--omni-yellow) 2.6px, transparent 3.1px),
-    radial-gradient(circle at 24px 3px, var(--omni-red) 2.6px, transparent 3.1px);
+/* ---- Sidebar ------------------------------------------------------------- */
+.adm-side {
+  background: var(--surface);
 }
-.eyebrow-light::before,
-.purchase-panel .eyebrow::before,
-.footer-note .eyebrow::before {
-  background:
-    radial-gradient(circle at 3px 3px, var(--omni-cyan) 2.6px, transparent 3.1px),
-    radial-gradient(circle at 10px 3px, var(--omni-blue) 2.6px, transparent 3.1px),
-    radial-gradient(circle at 17px 3px, var(--omni-yellow) 2.6px, transparent 3.1px),
-    radial-gradient(circle at 24px 3px, var(--omni-red) 2.6px, transparent 3.1px);
-}
-
-/* ---- Sidebar: one logo colour per section, in logo order ---------------- */
 .adm-side-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  height: auto;
+  margin-bottom: 4px;
+  color: var(--fg-3);
 }
-.adm-side-label::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--dot, var(--omni-cyan));
+.adm-side-nav a,
+.adm-side-foot ul a {
+  border-radius: 8px;
 }
-.adm-side-section:nth-child(4n + 1) { --dot: var(--omni-cyan); }
-.adm-side-section:nth-child(4n + 2) { --dot: var(--omni-blue); }
-.adm-side-section:nth-child(4n + 3) { --dot: var(--omni-yellow); }
-.adm-side-section:nth-child(4n + 4) { --dot: var(--omni-red); }
-.adm-shell.is-collapsed .adm-side-label::before {
-  display: none;
+.adm-side-nav a:hover,
+.adm-side-foot ul a:hover {
+  background: var(--muted-bg);
 }
-/* The current page: ink pill with its section's colour as a small dot. */
-.adm-side-nav a.active::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--dot, var(--omni-cyan));
+.adm-side-nav a.active {
+  background: var(--active-bg);
+  color: var(--fg);
+  font-weight: 600;
 }
-.adm-shell.is-collapsed .adm-side-nav a.active::after {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+.adm-side-nav a.active .icon {
+  color: var(--fg);
 }
 
-/* ---- Page head: soft four-colour light, as behind the site's heroes ---- */
-/* On the whole content column (not the centred container), so it runs edge
-   to edge from the sidebar to the window, under the see-through topbar. */
-.adm-body {
-  position: relative;
-  isolation: isolate;
+/* ---- Buttons --------------------------------------------------------------- */
+.button {
+  min-height: 42px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
-.adm-body::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 340px;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(38% 110% at 8% 0%, rgba(31, 198, 193, var(--orb)), transparent 70%),
-    radial-gradient(38% 110% at 36% 0%, rgba(56, 182, 255, var(--orb)), transparent 70%),
-    radial-gradient(38% 110% at 64% 0%, rgba(237, 201, 54, var(--orb)), transparent 70%),
-    radial-gradient(38% 110% at 92% 0%, rgba(241, 97, 97, var(--orb)), transparent 70%);
-  opacity: 0.6;
-  -webkit-mask-image: linear-gradient(#000, transparent);
-  mask-image: linear-gradient(#000, transparent);
+.button-primary,
+.purchase-panel .button-primary,
+.service-final-cta .button-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
 }
-.adm-auth {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+.button-primary:hover,
+.purchase-panel .button-primary:hover,
+.service-final-cta .button-primary:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
-.adm-auth::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 60%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(30% 90% at 10% 0%, rgba(31, 198, 193, var(--orb)), transparent 70%),
-    radial-gradient(30% 90% at 37% 0%, rgba(56, 182, 255, var(--orb)), transparent 70%),
-    radial-gradient(30% 90% at 63% 0%, rgba(237, 201, 54, var(--orb)), transparent 70%),
-    radial-gradient(30% 90% at 90% 0%, rgba(241, 97, 97, var(--orb)), transparent 70%);
-  opacity: 0.9;
+.button-dark {
+  border-radius: 8px;
+}
+.button-secondary {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+.button-secondary:hover {
+  border-color: var(--fg);
+}
+.button:disabled,
+.button-app-disabled {
+  background: var(--muted-bg);
+  border-color: var(--line);
+  color: var(--fg-3);
+}
+.adm-icon-btn {
+  border-radius: 8px;
+}
+.adm-icon-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--muted-bg);
+}
+.adm-danger {
+  border-radius: 8px;
+}
+.text-link {
+  color: var(--primary-ink);
+}
+.text-link:hover {
+  border-bottom-color: currentColor;
+}
+.adm-item-bar button,
+.adm-skill-group button,
+.adm-stack-chip,
+.adm-chip,
+.lf-opt,
+.soc-chip,
+.soc-qchip {
+  border-radius: 8px;
 }
 
-/* Headings: Inter, tight; an <em> turns to Playfair italic (site rule). */
-.adm h1 {
-  letter-spacing: -0.045em;
+/* ---- Selected and active states: light grey, never black ----------------- */
+.adm-seg {
+  padding: 3px;
+  border-radius: 8px;
+  box-shadow: none;
 }
-.adm h1 em {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.02em;
+.adm-seg button {
+  border-radius: 6px;
+}
+.adm-seg button.active,
+.adm-skill-group button.is-on,
+.adm-tab[aria-pressed='true'],
+.adm-viewtoggle button[aria-pressed='true'],
+.adm-stack-chip.is-on,
+.lf-opt[aria-pressed='true'],
+.lf-opt[aria-checked='true'],
+.soc-chip[aria-pressed='true'],
+.soc-tabs button.active,
+.soc-preview-pick button.active,
+.soc-qchip[aria-pressed='true'],
+.soc-when-grid button[aria-pressed='true'],
+.soc-when-grid button[aria-pressed='true']:hover,
+.soc-when-slots button[aria-pressed='true'],
+.soc-when-slots button[aria-pressed='true']:hover,
+.sf-tabs button.active,
+.sf-stats button.is-active {
+  border-color: transparent;
+  background: var(--active-bg);
+  color: var(--fg);
+}
+.adm-stack-chip.is-on.is-custom {
+  border-color: var(--line-strong);
+  background: var(--active-bg);
 }
 
-/* ---- Surfaces: Omni card shadow and the gentle lift on hover ------------ */
+/* Switches: blue when on, as the site's checked controls. */
+.adm-switch-row input:checked + i {
+  background: var(--primary);
+}
+.adm-switch-row input:checked + i::after {
+  background: #fff;
+}
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--primary);
+}
+
+/* ---- Inputs ------------------------------------------------------------------ */
+.adm-field input,
+.adm-field textarea,
+.adm-field select,
+.adm-url input,
+.adm-combo-trigger {
+  border-radius: 8px;
+  background: var(--surface);
+}
+.adm-field input:focus,
+.adm-field textarea:focus,
+.adm-field select:focus,
+.adm-url input:focus,
+.adm-combo-trigger:focus-visible,
+.adm-combo.is-open .adm-combo-trigger {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--ring);
+}
+.adm-field input::placeholder,
+.adm-field textarea::placeholder {
+  color: var(--fg-3);
+  opacity: 0.75;
+}
+.adm-field > span {
+  font-weight: 500;
+}
+.adm-search {
+  border-radius: 8px;
+  box-shadow: none;
+}
+.adm-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--ring);
+}
+
+/* ---- Surfaces: hairlines, 12px corners, no shadow, no lift ------------------- */
 .adm-card,
 .adm-list,
 .dash-card,
 .dash-kpi,
-.adm-auth-card {
-  box-shadow: var(--shadow-card);
+.adm-auth-card,
+.adm-preview-card {
+  border-radius: 12px;
+  box-shadow: none;
 }
-.dash-kpi {
-  position: relative;
-  transition:
-    transform 0.28s var(--ease),
-    border-color 0.28s ease,
-    box-shadow 0.28s ease;
+.adm-item {
+  border-radius: 8px;
+  background: var(--bg-subtle);
 }
-@media (hover: hover) {
-  .dash-kpi:hover {
-    transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--fg) 30%, transparent);
-    box-shadow: var(--shadow-pop);
-  }
+.adm-note {
+  border-left-color: var(--primary);
+  border-radius: 0 8px 8px 0;
 }
-/* One logo colour per KPI: a short bar on top, as on the site's cards. */
-.dash-kpi::before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  left: 50%;
-  width: 28px;
-  height: 2px;
-  border-radius: 0 0 2px 2px;
-  transform: translateX(-50%);
-  background: var(--hue, var(--omni-cyan));
-  transition: width 0.28s var(--ease);
+.adm-pill {
+  border-radius: 6px;
 }
-.dash-kpi:hover::before {
-  width: 56px;
-}
-.dash-kpi:nth-child(5n + 1) { --hue: var(--omni-cyan); }
-.dash-kpi:nth-child(5n + 2) { --hue: var(--omni-blue); }
-.dash-kpi:nth-child(5n + 3) { --hue: var(--omni-yellow); }
-.dash-kpi:nth-child(5n + 4) { --hue: var(--omni-red); }
-.dash-kpi:nth-child(5n + 5) { --hue: var(--omni-cyan); }
-.dash-kpi strong {
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---- Data: monochrome first, the logo colours for the second series ----- */
-.dash {
-  --chart-2: var(--omni-cyan);
-  --chart-3: var(--omni-blue);
-}
-.dash-live i {
-  background: var(--omni-cyan);
-}
-.dash-live i::after {
-  border-color: var(--omni-cyan);
-}
-.dash-chip {
-  background: var(--surface);
-}
-
-/* Status pills: published reads as live (cyan dot), drafts stay hollow. */
 .adm-pill.is-published {
   border-color: var(--line-strong);
   color: var(--fg);
 }
 .adm-pill.is-published::before {
-  background: var(--omni-cyan);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--omni-cyan) 22%, transparent);
+  background: var(--primary);
+}
+.adm-thumb {
+  border-radius: 8px;
+  background: var(--muted-bg);
+  color: var(--fg-2);
+}
+.adm-row-title a:hover {
+  color: var(--primary-ink);
+  text-decoration: none;
 }
 
-/* Segmented controls and search: the site's pill rhythm. */
-.adm-seg,
-.adm-search {
-  box-shadow: var(--shadow-card);
+/* Dashboard figures: plain, the number leading. */
+.dash-kpi strong {
+  font-variant-numeric: tabular-nums;
+}
+.dash {
+  --chart-2: var(--omni-blue);
+  --chart-3: var(--omni-cyan);
+}
+.dash-live i {
+  background: var(--primary);
+}
+.dash-live i::after {
+  border-color: var(--primary);
 }
 
-/* Primary buttons: a light sweep on hover, as on the site. */
-@media (hover: hover) and (pointer: fine) {
-  .button-primary,
-  .button-dark {
-    position: relative;
-    overflow: hidden;
-  }
-  .button-primary::after,
-  .button-dark::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(110deg, transparent 30%, color-mix(in srgb, var(--inv-fg) 28%, transparent) 50%, transparent 70%);
-    transform: translateX(-130%);
-  }
-  .button-primary:hover::after,
-  .button-dark:hover::after {
-    transform: translateX(130%);
-    transition: transform 0.75s var(--ease);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .adm-side::before,
-  .adm-topbar::before,
-  .adm-auth-card::before {
-    animation: none;
-  }
-  .dash-kpi:hover {
-    transform: none;
-  }
-}
-
-/* ---- Traffic series: one per site, website first (ink), then the logo cyan and blue ---- */
+/* Traffic series: website ink, then the logo blue and cyan. */
 .dash-bar.is-s0 { fill: var(--fg); }
 .dash-bar.is-s1 { fill: var(--chart-2); }
 .dash-bar.is-s2 { fill: var(--chart-3); }
 .dash-swatch.is-s0, .dash-tip i.is-s0 { background: var(--fg); }
 .dash-swatch.is-s1, .dash-tip i.is-s1 { background: var(--chart-2); }
 .dash-swatch.is-s2, .dash-tip i.is-s2 { background: var(--chart-3); }
-.dash-site.is-website { background: var(--inv-bg); color: var(--inv-fg); }
+.dash-site.is-website { background: var(--active-bg); color: var(--fg); }
+
+/* No italic accent anywhere (the site dropped it): an <em> in a heading is the same Inter, upright. */
+h1 em,
+h2 em,
+.font-editorial {
+  font-style: normal;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+
+/* The top bar is white, as the site's header. */
+.adm-topbar {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+/* What stays round: switch tracks and their knobs, the notification count, avatars. */
+.adm-switch-row i,
+.adm-notif-badge,
+.lf-badge {
+  border-radius: 999px;
+}
+.adm-seg button,
+.lf-seg button,
+.soc-seg button {
+  border-radius: 6px;
+}
+
+/* Notices: a hairline box on the band with a blue rule, as the site's notes, not an ink outline. */
+.adm-banner {
+  border-color: var(--line);
+  border-left: 2px solid var(--primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface);
+}
+.adm-error {
+  border-color: #d92d20;
+  border-radius: 8px;
+  color: #b42318;
+}
+:root[data-theme='dark'] .adm-error {
+  color: #ff9c94;
+}
+
+/* Phones: the brand on one line in the top bar. */
+.adm-topbar-brand {
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .adm-topbar-brand span {
+    display: none;
+  }
+}
+
+/* Icon keys are 36px squares with 8px corners, as on the site's header. */
+.adm-icon-btn,
+.theme-toggle,
+.menu-toggle,
+.adm-search-trigger,
+.adm-viewtoggle button {
+  border-radius: 8px;
+}

@@ -10,6 +10,7 @@ import { PLATFORMS } from './social/platforms';
 // ---------------------------------------------------------------------------
 export const NAV_ICONS = {
   'website-services': 'layers', 'website-categories': 'tag', 'website-products': 'star', 'website-portfolio': 'folder', 'website-about': 'globe', 'website-team': 'users', 'website-testimonials': 'message',
+  'website-sections': 'grid', 'website-industries': 'briefcase', 'website-faq': 'book', 'website-ads': 'bell', 'website-settings': 'sliders',
 };
 export const NAV = [
   { label: 'Overview', items: [['dashboard', '/', 'Dashboard', 'grid'], ['audience', '/audience', 'Audience', 'users'], ['search', '/search', 'Search', 'search'], ['business', '/business', 'Business', 'briefcase']] },
