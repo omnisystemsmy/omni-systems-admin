@@ -1025,26 +1025,29 @@ const websiteSections = {
 // a code that is not in Website → Services is skipped on the site. Client work is named by portfolio slug.
 const SECTORS = [['healthcare', 'Clinic or healthcare'], ['dental', 'Dental practice'], ['food', 'Restaurant, cafe or food business'], ['retail', 'Retail, wholesale or distribution'], ['logistics', 'Logistics or field services'], ['wellness', 'Salon, spa or wellness'], ['education', 'School, tuition centre or training'], ['professional', 'Professional or corporate firm'], ['local-business', 'Small or local business'], ['other', 'Something else']];
 const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 8, fields: [['need', 'The problem, in the customer’s words', 'Bookings arrive by message and clash'], ['icon', 'Icon (chat, box, cash, users, chart, calendar, globe, file, receipt, folder, clipboard, wallet, bell, award, phone, truck, clock, help)', 'chat'], ['codes', 'Service codes', 'COM-10, ENT-02'], ['today', 'What happens to them', '', true], ['solution', 'How we solve it', '', true]] };
-const INDUSTRY_SERVICES = { itemsLabel: 'Services', add: 'Add service', max: 16, fields: [['code', 'Service code', 'COM-10'], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true]] };
+const INDUSTRY_SERVICES = { itemsLabel: 'Solutions', add: 'Add solution', max: 16, fields: [['code', 'Catalogue code', 'COM-06'], ['name', 'Name on the page (needed when the code has no public page)', 'Order Management'], ['support', 'Supporting? (type yes, else leave empty)', ''], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true], ['useful', 'Useful for', 'Orders from several channels, packing slips and returns.', true]] };
+const yes = value => value === true || /^(y|yes|true|1)$/i.test(String(value || '').trim());
 const QUESTIONS = { itemsLabel: 'Questions', add: 'Add question', max: 8, fields: [['q', 'Question', 'Can it work with our clinic system?'], ['a', 'Answer', '', true]] };
 const splitCodes = text => String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.trim()).filter(Boolean);
 
 const websiteIndustries = {
   key: 'website-industries', site: 'website', table: 'web_industries', label: 'Industries', singular: 'industry', titleKey: 'name',
   groupHeader: 'Sector', priceHeader: 'Services',
-  columns: ['slug', 'name', 'headline', 'audience', 'summary', 'sector', 'caution', 'requirements', 'services', 'starting_points', 'questions', 'projects', 'photo_url', 'photo_alt', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', name: '', headline: '', audience: '', summary: '', sector: 'other', caution: '', requirements: [], services: [], starting_points: [], questions: [], projects: [], photo_url: '', photo_alt: '', featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'name', 'headline', 'audience', 'summary', 'sector', 'caution', 'requirements', 'services', 'starting_points', 'questions', 'projects', 'page', 'photo_url', 'photo_alt', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', headline: '', audience: '', summary: '', sector: 'other', caution: '', requirements: [], services: [], starting_points: [], questions: [], projects: [], page: null, pageText: '', photo_url: '', photo_alt: '', featured: false, status: 'draft', sort_order: 0 }),
   loadContext: async () => {
     const [services, projects] = await Promise.all([supabase.from('web_services').select('code, name').order('code'), supabase.from('web_projects').select('slug, name, kind').order('name')]);
     return { services: services.data || [], projects: projects.data || [] };
   },
   fromRow: row => ({
     requirements: (Array.isArray(row?.requirements) ? row.requirements : []).map(r => ({ ...r, codes: Array.isArray(r.codes) ? r.codes.join(', ') : r.codes || '' })),
-    services: Array.isArray(row?.services) ? row.services : [], questions: Array.isArray(row?.questions) ? row.questions : [],
+    services: (Array.isArray(row?.services) ? row.services : []).map(s => ({ ...s, support: s.support ? 'yes' : '' })), questions: Array.isArray(row?.questions) ? row.questions : [],
     starting_points: Array.isArray(row?.starting_points) ? row.starting_points : [], projects: Array.isArray(row?.projects) ? row.projects : [],
+    pageText: row?.page ? JSON.stringify(row.page, null, 2) : '',
   }),
   validate: form => {
     const errors = commonChecks(form, 'name');
+    if (form.pageText?.trim()) { try { const page = JSON.parse(form.pageText); if (!page?.hero?.title) errors.pageText = 'The page copy needs a hero title.'; } catch { errors.pageText = 'This is not valid JSON. Check for a missing comma or quote.'; } }
     if (!form.headline.trim()) errors.headline = 'Add the bold line: what we build for them.';
     if (!form.summary.trim()) errors.summary = 'Add a short summary.';
     if (!cleanItems(INDUSTRY_SERVICES.fields, form.services).some(s => s.code)) errors.services = 'Add at least one service code.';
@@ -1053,14 +1056,17 @@ const websiteIndustries = {
   toPayload: form => ({
     ...commonPayload(form, 'name'), headline: form.headline.trim(), audience: form.audience.trim(), summary: form.summary.trim(), sector: form.sector || 'other', caution: form.caution.trim(),
     requirements: cleanItems(REQUIREMENTS.fields, form.requirements).filter(r => r.need).map(r => ({ need: r.need, ...(r.icon ? { icon: String(r.icon).trim().toLowerCase() } : {}), today: r.today || '', solution: r.solution || '', codes: splitCodes(r.codes) })),
-    services: cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => s.code).map(s => ({ code: s.code.toUpperCase(), use: s.use || '' })),
+    services: cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => s.code).map(s => ({ code: s.code.toUpperCase(), ...(s.name ? { name: s.name } : {}), use: s.use || '', ...(s.useful ? { useful: s.useful } : {}), ...(yes(s.support) ? { support: true } : {}) })),
+    // Sent only when there is page copy to save or clear, so a database without the page column still saves.
+    ...(form.pageText?.trim() ? { page: JSON.parse(form.pageText) } : form.page ? { page: null } : {}),
     starting_points: form.starting_points.map(t => t.trim()).filter(Boolean),
     questions: cleanItems(QUESTIONS.fields, form.questions).filter(q => q.q && q.a),
     projects: form.projects, photo_url: nil(form.photo_url), photo_alt: form.photo_url ? String(form.photo_alt || '').trim() : '',
   }),
   Form: ({ form, set, errors, ctx, setTitle, setSlug }) => {
     const known = new Set((ctx.services || []).map(s => s.code));
-    const used = [...cleanItems(INDUSTRY_SERVICES.fields, form.services).map(s => s.code?.toUpperCase()), ...form.requirements.flatMap(r => splitCodes(r.codes))].filter(Boolean);
+    // A solution with no public page is fine if it has its own name; only a nameless one would be skipped.
+    const used = cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => !s.name).map(s => s.code?.toUpperCase()).filter(Boolean);
     const unknown = known.size ? [...new Set(used.filter(c => !known.has(c)))] : [];
     const clientWork = (ctx.projects || []).filter(p => p.kind === 'client');
     const toggleProject = slug => set('projects', form.projects.includes(slug) ? form.projects.filter(s => s !== slug) : [...form.projects, slug]);
@@ -1086,9 +1092,9 @@ const websiteIndustries = {
       </section>
       <section className="adm-card">
         <h2>Services</h2>
-        <p className="adm-note">Codes from Website → Services. The first three are on the home page card. Name and price always come from the catalogue.</p>
+        <p className="adm-note">This industry’s own solutions, by Service Catalogue v2.0 code. A code with a page in Website → Services links to it; any other code needs a name. Main solutions first, then the supporting ones. The first three are on the home page card. No price is shown.</p>
         {errors.services && <p className="adm-error" role="alert">{errors.services}</p>}
-        {unknown.length > 0 && <p className="adm-error" role="alert">Not in the catalogue, so skipped on the site: {unknown.join(', ')}.</p>}
+        {unknown.length > 0 && <p className="adm-error" role="alert">No public page and no name, so skipped on the site: {unknown.join(', ')}.</p>}
         <ItemsField config={INDUSTRY_SERVICES} value={form.services} onChange={value => set('services', value)} />
       </section>
       <section className="adm-card">
@@ -1104,6 +1110,11 @@ const websiteIndustries = {
         <h2>Questions</h2>
         <p className="adm-note">Questions this industry asks. Three general ones from Website → FAQ are added on the page.</p>
         <ItemsField config={QUESTIONS} value={form.questions} onChange={value => set('questions', value)} />
+      </section>
+      <section className="adm-card">
+        <h2>Full page copy (optional)</h2>
+        <p className="adm-note">The longer industry page: hero, problem, approach, honest note, scope, why us, process and closing call to action. Edit the text inside the quotes only. Leave empty to keep the shorter page.</p>
+        <Field label="Page copy (JSON)" error={errors.pageText}><textarea rows={14} spellCheck={false} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} value={form.pageText || ''} onChange={event => set('pageText', event.target.value)} aria-invalid={!!errors.pageText} /></Field>
       </section>
       <section className="adm-card">
         <h2>Client work</h2>
