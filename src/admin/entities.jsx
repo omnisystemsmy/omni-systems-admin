@@ -1019,7 +1019,7 @@ const websiteSections = {
 // /industries/<slug>, the home page cards and the industry filter on /services. Service codes are the catalogue's;
 // a code that is not in Website → Services is skipped on the site. Client work is named by portfolio slug.
 const SECTORS = [['healthcare', 'Clinic or healthcare'], ['dental', 'Dental practice'], ['food', 'Restaurant, cafe or food business'], ['retail', 'Retail, wholesale or distribution'], ['logistics', 'Logistics or field services'], ['wellness', 'Salon, spa or wellness'], ['education', 'School, tuition centre or training'], ['professional', 'Professional or corporate firm'], ['local-business', 'Small or local business'], ['other', 'Something else']];
-const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 8, fields: [['need', 'The problem, in the customer’s words', 'Bookings arrive by message and clash'], ['codes', 'Service codes', 'COM-10, ENT-02'], ['today', 'What it costs them', '', true], ['solution', 'How we solve it', '', true]] };
+const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 8, fields: [['need', 'The problem, in the customer’s words', 'Bookings arrive by message and clash'], ['icon', 'Icon (chat, box, cash, users, chart, calendar, globe, file, receipt, folder, clipboard, wallet, bell, award, phone, truck, clock, help)', 'chat'], ['codes', 'Service codes', 'COM-10, ENT-02'], ['today', 'What happens to them', '', true], ['solution', 'How we solve it', '', true]] };
 const INDUSTRY_SERVICES = { itemsLabel: 'Services', add: 'Add service', max: 16, fields: [['code', 'Service code', 'COM-10'], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true]] };
 const QUESTIONS = { itemsLabel: 'Questions', add: 'Add question', max: 8, fields: [['q', 'Question', 'Can it work with our clinic system?'], ['a', 'Answer', '', true]] };
 const splitCodes = text => String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.trim()).filter(Boolean);
@@ -1047,7 +1047,7 @@ const websiteIndustries = {
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), headline: form.headline.trim(), audience: form.audience.trim(), summary: form.summary.trim(), sector: form.sector || 'other', caution: form.caution.trim(),
-    requirements: cleanItems(REQUIREMENTS.fields, form.requirements).filter(r => r.need).map(r => ({ need: r.need, today: r.today || '', solution: r.solution || '', codes: splitCodes(r.codes) })),
+    requirements: cleanItems(REQUIREMENTS.fields, form.requirements).filter(r => r.need).map(r => ({ need: r.need, ...(r.icon ? { icon: String(r.icon).trim().toLowerCase() } : {}), today: r.today || '', solution: r.solution || '', codes: splitCodes(r.codes) })),
     services: cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => s.code).map(s => ({ code: s.code.toUpperCase(), use: s.use || '' })),
     starting_points: form.starting_points.map(t => t.trim()).filter(Boolean),
     questions: cleanItems(QUESTIONS.fields, form.questions).filter(q => q.q && q.a),
