@@ -159,6 +159,8 @@ const deliveryPayload = form => ({
   deliverables: form.deliverables || [], stack: form.stack || [], build_options: cleanOptions(form.build_options),
 });
 const BUILD_OPTIONS = { itemsLabel: 'Ways to build it', add: 'Add option', max: 6, fields: [['label', 'Option', 'e.g. Custom code (Next.js)'], ['note', 'What it means for the client', 'Fast, fully yours, nothing to renew or patch. Best for SEO and growth.', true]] };
+// Problem first (owner, 2026-12-23): each service opens with the customer's problem, then how it helps and what changes.
+const SERVICE_PROBLEMS = { itemsLabel: 'Problems it solves', add: 'Add problem', max: 6, fields: [['problem', 'The problem, in the customer’s words', 'Orders come in by WhatsApp and get lost.', true], ['fix', 'How it helps', 'Customers order and pay in your own shop, and every order is recorded.', true]] };
 const DELIVERABLES_PLACEHOLDER = 'Source code in your own GitHub repository\nHosting, domain and admin accounts in your name\nHandover document with logins and settings\nA short user guide (PDF) and a walkthrough call';
 
 // A text box that adds what is typed on Enter (or when it loses focus), for the pickers' "add your own".
@@ -324,7 +326,7 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
   return <>
     <section className="adm-card">
       <h2>Details</h2>
-      <TitleSlug label="Service name" placeholder="e.g. Landing Page Development" titleKey="name" prefix={`/services/${form.division || '…'}/`} {...{ form, errors, setTitle, setSlug }} />
+      <TitleSlug label="Service name" placeholder="e.g. Online Shop" titleKey="name" prefix={`/solutions/${form.division || '…'}/`} {...{ form, errors, setTitle, setSlug }} />
       <div className="adm-two">
         <SelectField label="Category" value={form.division} error={errors.division} onChange={pickDivision}
           options={(ctx.divisions || []).map(d => [d.slug, d.name])} hint="Add categories under Website → Service categories." />
@@ -341,6 +343,12 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
       <Field label="Pricing basis" hint="Empty = per project. e.g. “per integration” shows a badge on the card."><input value={form.basis} onChange={event => set('basis', event.target.value)} placeholder="per project" maxLength={60} /></Field>
     </section>
     <section className="adm-card">
+      <h2>Problem first</h2>
+      <Field label="Opening" hint="The customer's problem, then what this does about it, in one or two sentences. Shown at the top of the page, on the cards and in search results."><textarea rows={3} value={form.pitch || ''} onChange={event => set('pitch', event.target.value)} placeholder="Selling through chats means retyping orders and checking payment screenshots. Your own online shop lets customers order and pay in one place." /></Field>
+      <ItemsField config={SERVICE_PROBLEMS} value={form.problems || []} onChange={value => set('problems', value)} />
+      <LinesField label="What changes for the customer" value={form.results || []} onChange={value => set('results', value)} placeholder={'Orders arrive complete, in one list\nCustomers can buy at any hour'} hint="One per line. No figures or promised outcomes." />
+    </section>
+    <section className="adm-card">
       <h2>Service page</h2>
       <Field label="Typical starting scope" error={errors.scope} hint="On the card and at the top of the service page."><textarea rows={3} value={form.scope} onChange={event => set('scope', event.target.value)} aria-invalid={!!errors.scope} /></Field>
       <Field label="Main cost factors" hint="One sentence, separated by commas: “Page count, forms, CMS and integrations.” The page turns it into a list."><textarea rows={3} value={form.factors} onChange={event => set('factors', event.target.value)} /></Field>
@@ -353,11 +361,11 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
 const websiteServices = {
   key: 'website-services', seo: 'web-services', site: 'website', table: 'web_services', label: 'Services', singular: 'service', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Price',
-  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'scope', 'factors', 'cover_url', 'cover_alt', ...DELIVERY_COLUMNS, 'featured', 'status', 'sort_order'],
-  fromRow: deliveryFromRow,
+  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'pitch', 'problems', 'results', 'scope', 'factors', 'cover_url', 'cover_alt', ...DELIVERY_COLUMNS, 'featured', 'status', 'sort_order'],
+  fromRow: row => ({ ...deliveryFromRow(row), pitch: row?.pitch || '', problems: Array.isArray(row?.problems) ? row.problems : [], results: Array.isArray(row?.results) ? row.results : [] }),
   blank: ctx => {
     const division = ctx?.divisions?.[0]?.slug || '';
-    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', scope: '', factors: '', cover_url: '', cover_alt: '', ...DELIVERY_BLANK, featured: false, status: 'draft', sort_order: 0 };
+    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', pitch: '', problems: [], results: [], scope: '', factors: '', cover_url: '', cover_alt: '', ...DELIVERY_BLANK, featured: false, status: 'draft', sort_order: 0 };
   },
   loadContext: async () => {
     const [divisions, codes] = await Promise.all([webDivisions(), supabase.from('web_services').select('code')]);
@@ -375,13 +383,15 @@ const websiteServices = {
   toPayload: form => ({
     ...commonPayload(form, 'name'), code: form.code.trim(), division: form.division,
     price_from: int(form.price_from) || 0, price_to: Math.max(int(form.price_to) || 0, int(form.price_from) || 0),
-    open_ended: Boolean(form.open_ended), basis: form.basis.trim(), scope: form.scope.trim(), factors: form.factors.trim(), ...coverPayload(form), ...deliveryPayload(form),
+    open_ended: Boolean(form.open_ended), basis: form.basis.trim(),
+    pitch: String(form.pitch || '').trim(), problems: cleanItems(SERVICE_PROBLEMS.fields, form.problems).filter(x => x.problem && x.fix), results: (form.results || []).map(x => String(x).trim()).filter(Boolean),
+    scope: form.scope.trim(), factors: form.factors.trim(), ...coverPayload(form), ...deliveryPayload(form),
   }),
   duplicate: (copy, ctx) => ({ ...copy, code: nextWebCode(ctx, copy.division) }),
   Form: WebServiceForm,
   Preview: ({ form, ctx }) => <div className="adm-preview-card">
     <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}>{form.cover_url ? <SiteImg src={form.cover_url} alt="" /> : <b>{form.code || 'CODE'}</b>}<i>{webDivision(ctx, form.division)?.tab || 'Category'}</i></div>
-    <div className="adm-preview-body"><b>{form.name || 'Untitled service'}</b><p>{form.scope || 'Starting scope appears here.'}</p></div>
+    <div className="adm-preview-body"><b>{form.name || 'Untitled service'}</b><p>{form.pitch || form.scope || 'The opening appears here.'}</p></div>
     <div className="adm-preview-foot"><span className="adm-price is-paid">From {rm(form.price_from)}</span><span className="adm-preview-btn">View details</span></div>
   </div>,
   row: {
@@ -393,7 +403,7 @@ const websiteServices = {
     price: row => ({ kind: 'paid', label: `From ${rm(row.price_from)}` }),
   },
   search: (row, ctx) => `${row.name} ${row.code} ${row.slug} ${webDivisionName(ctx, row.division)} ${row.scope}`,
-  publicPath: row => `/services/${row.division}/${row.slug}`,
+  publicPath: row => `/solutions/${row.division}/${row.slug}`,
 };
 
 // ---- Products ----------------------------------------------------------------
@@ -1009,8 +1019,8 @@ const websiteSections = {
 // /industries/<slug>, the home page cards and the industry filter on /services. Service codes are the catalogue's;
 // a code that is not in Website → Services is skipped on the site. Client work is named by portfolio slug.
 const SECTORS = [['healthcare', 'Clinic or healthcare'], ['dental', 'Dental practice'], ['food', 'Restaurant, cafe or food business'], ['retail', 'Retail, wholesale or distribution'], ['logistics', 'Logistics or field services'], ['wellness', 'Salon, spa or wellness'], ['education', 'School, tuition centre or training'], ['professional', 'Professional or corporate firm'], ['local-business', 'Small or local business'], ['other', 'Something else']];
-const REQUIREMENTS = { itemsLabel: 'Requirements', add: 'Add requirement', max: 8, fields: [['need', 'Requirement', 'Online appointment booking'], ['codes', 'Service codes', 'WAS-05, WEB-02'], ['today', 'What usually happens today', '', true], ['solution', 'How it can be addressed', '', true]] };
-const INDUSTRY_SERVICES = { itemsLabel: 'Services', add: 'Add service', max: 16, fields: [['code', 'Service code', 'WAS-05'], ['use', 'What it does for this industry', '', true]] };
+const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 8, fields: [['need', 'The problem, in the customer’s words', 'Bookings arrive by message and clash'], ['codes', 'Service codes', 'COM-10, ENT-02'], ['today', 'What it costs them', '', true], ['solution', 'How we solve it', '', true]] };
+const INDUSTRY_SERVICES = { itemsLabel: 'Services', add: 'Add service', max: 16, fields: [['code', 'Service code', 'COM-10'], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true]] };
 const QUESTIONS = { itemsLabel: 'Questions', add: 'Add question', max: 8, fields: [['q', 'Question', 'Can it work with our clinic system?'], ['a', 'Answer', '', true]] };
 const splitCodes = text => String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.trim()).filter(Boolean);
 
