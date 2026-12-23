@@ -574,9 +574,10 @@ function ImageSize({ url, onSize }) {
 const websitePortfolio = {
   key: 'website-portfolio', seo: 'web-projects', site: 'website', table: 'web_projects', label: 'Portfolio', singular: 'project', titleKey: 'name',
   groupHeader: 'Kind', priceHeader: 'Category',
-  columns: ['slug', 'name', 'kind', 'client', 'division', 'services', 'summary', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'video_url', 'gallery', 'featured', 'status', 'sort_order'],
-  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', services: [], summary: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, video_url: '', gallery: [], featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'name', 'kind', 'client', 'division', 'services', 'summary', 'problem', 'highlights', 'stack', 'links', 'image_url', 'image_alt', 'image_width', 'image_height', 'video_url', 'gallery', 'featured', 'status', 'sort_order'],
+  blank: ctx => ({ slug: '', name: '', kind: 'client', client: '', division: ctx?.divisions?.[0]?.slug || '', services: [], summary: '', problem: '', highlights: [], stack: [], links: [], image_url: '', image_alt: '', image_width: null, image_height: null, video_url: '', gallery: [], featured: false, status: 'draft', sort_order: 0 }),
   fromRow: row => ({
+    problem: row?.problem || '',
     video_url: row?.video_url || '',
     gallery: Array.isArray(row?.gallery) ? row.gallery : [],
     links: Array.isArray(row?.links) ? row.links : [],
@@ -597,7 +598,7 @@ const websitePortfolio = {
   },
   toPayload: form => ({
     ...commonPayload(form, 'name'), kind: form.kind, client: form.kind === 'client' ? form.client.trim() : '', division: form.division,
-    services: cleanProjectServices(form.services), summary: form.summary.trim(), highlights: form.highlights, stack: form.stack,
+    services: cleanProjectServices(form.services), summary: form.summary.trim(), problem: form.problem.trim(), highlights: form.highlights, stack: form.stack,
     links: form.links.map(l => ({ href: String(l.href || '').trim(), label: String(l.label || '').trim() || String(l.href || '').replace(/^https?:\/\//, '') })).filter(l => l.href),
     image_url: nil(form.image_url), image_alt: form.image_url ? form.image_alt.trim() : '',
     image_width: form.image_url ? int(form.image_width) : null, image_height: form.image_url ? int(form.image_height) : null,
@@ -607,9 +608,10 @@ const websitePortfolio = {
     <section className="adm-card">
       <h2>Details</h2>
       <TitleSlug label="Project name" placeholder="e.g. Voyage System" titleKey="name" prefix="/portfolio/" {...{ form, errors, setTitle, setSlug }} />
-      <Segmented label="Kind" value={form.kind} onChange={value => set('kind', value)} options={[['client', 'Client project'], ['omni', 'In-house']]} />
+      <Segmented label="Kind" value={form.kind} onChange={value => set('kind', value)} options={[['client', 'Client project'], ['omni', 'In-house'], ['lab', 'Experiment']]} />
       {form.kind === 'client' && <Field label="Client" hint="Registered name, shown on the card."><input value={form.client} onChange={event => set('client', event.target.value)} placeholder="e.g. Voyage Logistic (M) Sdn Bhd" maxLength={160} /></Field>}
       <Field label="Summary" error={errors.summary} hint={`${form.summary.length} characters · on the card and at the top of the project page`}><textarea rows={4} value={form.summary} onChange={event => set('summary', event.target.value)} aria-invalid={!!errors.summary} /></Field>
+      <Field label="The problem" hint={`${form.problem.length} characters · what the client (or we) had to put up with before, in plain words. Shown first on the portfolio and the project page.`}><textarea rows={3} value={form.problem} onChange={event => set('problem', event.target.value)} placeholder="Bookings, invoices and accounts were kept in separate spreadsheets…" /></Field>
       <p className="adm-note">Never add a metric, client quote or outcome the client has not approved in writing.</p>
     </section>
     <section className="adm-card">
@@ -656,17 +658,17 @@ const websitePortfolio = {
     </section>
   </>,
   Preview: ({ form, ctx }) => <div className="adm-preview-card">
-    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}>{form.image_url ? <SiteImg src={form.image_url} alt="" /> : <b>{(form.name || 'Project').replace(/^Nhako /, '')}</b>}<i>{form.kind === 'client' ? 'Client project' : 'In-house'}</i></div>
+    <div className="adm-preview-media adm-preview-svc" style={{ background: HUE_HEX[webDivision(ctx, form.division)?.hue] }}>{form.image_url ? <SiteImg src={form.image_url} alt="" /> : <b>{(form.name || 'Project').replace(/^Nhako /, '')}</b>}<i>{form.kind === 'client' ? 'Client project' : form.kind === 'lab' ? 'Experiment' : 'In-house'}</i></div>
     <div className="adm-preview-body"><small>{form.kind === 'client' && form.client ? form.client : webDivision(ctx, form.division)?.tab}</small><b>{form.name || 'Untitled project'}</b><p>{form.summary || 'Summary appears here.'}</p></div>
     <div className="adm-preview-foot"><span className="adm-preview-btn">View project</span></div>
   </div>,
   row: {
     thumb: row => (row.image_url ? { img: row.image_url } : { text: row.name }),
     sub: row => `/portfolio/${row.slug}${row.client ? ` · ${row.client}` : ''}`,
-    group: row => (row.kind === 'client' ? 'Client project' : 'In-house'),
+    group: row => (row.kind === 'client' ? 'Client project' : row.kind === 'lab' ? 'Experiment' : 'In-house'),
     price: (row, ctx) => ({ kind: 'soon', label: webDivision(ctx, row.division)?.tab || row.division }),
   },
-  search: row => `${row.name} ${row.slug} ${row.client} ${row.summary} ${(row.stack || []).join(' ')}`,
+  search: row => `${row.name} ${row.slug} ${row.client} ${row.summary} ${row.problem || ''} ${(row.stack || []).join(' ')}`,
   publicPath: row => `/portfolio/${row.slug}`,
 };
 
