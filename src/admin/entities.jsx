@@ -113,7 +113,7 @@ function ItemsField({ config, value, onChange, folder = 'items' }) {
         {config.fields.map(([key, label, placeholder, long, type]) => type === 'image'
           ? <div key={key} className="adm-item-long"><UploadField label={label} bucket="covers" value={item[key] || ''} onChange={url => update(index, key, url)} folder={folder} size={config.imageSize && IMAGE_SIZES[config.imageSize]} /></div>
           : <Field key={key} label={label} className={long ? 'adm-item-long' : ''}>
-          {long ? <textarea rows={2} value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />
+          {long ? <textarea rows={typeof long === 'number' ? long : 2} value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />
             : <input value={item[key] || ''} onChange={event => update(index, key, event.target.value)} placeholder={placeholder} />}
         </Field>)}
       </div>
@@ -1035,13 +1035,27 @@ const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 1
 const INDUSTRY_SERVICES = { itemsLabel: 'Solutions', add: 'Add solution', max: 16, fields: [['code', 'Catalogue code', 'COM-06'], ['name', 'Name on the page (needed when the code has no public page)', 'Order Management'], ['support', 'Supporting? (type yes, else leave empty)', ''], ['tag', 'Small line under the name (optional)', 'Assessed separately'], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true], ['useful', 'Useful for', 'Orders from several channels, packing slips and returns.', true]] };
 const yes = value => value === true || /^(y|yes|true|1)$/i.test(String(value || '').trim());
 const QUESTIONS = { itemsLabel: 'Questions', add: 'Add question', max: 8, fields: [['q', 'Question', 'Can it work with our clinic system?'], ['a', 'Answer', '', true]] };
+// Three recommended plans (owner, 2026-12-24, decision D06-R). The tier is the position: 1 Foundation, 2 Growth, 3 Operations.
+const PLANS = { itemsLabel: 'Plans (1 Foundation, 2 Growth, 3 Operations)', add: 'Add plan', max: 3, fields: [
+  ['name', 'Plan name', 'Retail Foundation'],
+  ['from', 'From price in RM (numbers only; empty = "Assessed after consultation")', '17000'],
+  ['best_for', 'Recommended for: the business situation', '', 3],
+  ['promise', 'What changes for the customer (one sentence)', '', 2],
+  ['included', 'Included: one per line. A catalogue code (COM-09) shows the solution name; a code may add a note, e.g. SPE-01 (assessed separately); anything else shows as text', 'COM-09\nENT-08\nBasic sales and stock reports', 8],
+  ['not_included', 'Not included by default: one per line, three or four', '', 4],
+  ['provides', 'Full scope (what we provide): one per line', '', 10],
+  ['upgrade', 'Next step: when to move to the next plan (empty for plan 3)', '', 2],
+] };
+const PLAN_LISTS = ['included', 'not_included', 'provides'];
+const lines = text => String(text || '').split(/\r?\n/).map(t => t.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
+const planPrice = text => { const n = Number(String(text ?? '').replace(/[^\d.]/g, '')); return String(text ?? '').trim() && n > 0 ? Math.round(n) : null; };
 const splitCodes = text => String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.trim()).filter(Boolean);
 
 const websiteIndustries = {
   key: 'website-industries', site: 'website', table: 'web_industries', label: 'Industries', singular: 'industry', titleKey: 'name',
   groupHeader: 'Sector', priceHeader: 'Services',
-  columns: ['slug', 'name', 'headline', 'audience', 'summary', 'sector', 'caution', 'requirements', 'services', 'starting_points', 'questions', 'projects', 'page', 'photo_url', 'photo_alt', 'featured', 'status', 'sort_order'],
-  blank: () => ({ slug: '', name: '', headline: '', audience: '', summary: '', sector: 'other', caution: '', requirements: [], services: [], starting_points: [], questions: [], projects: [], page: null, pageText: '', photo_url: '', photo_alt: '', featured: false, status: 'draft', sort_order: 0 }),
+  columns: ['slug', 'name', 'headline', 'audience', 'summary', 'sector', 'caution', 'requirements', 'services', 'starting_points', 'questions', 'projects', 'page', 'plans', 'photo_url', 'photo_alt', 'featured', 'status', 'sort_order'],
+  blank: () => ({ slug: '', name: '', headline: '', audience: '', summary: '', sector: 'other', caution: '', requirements: [], services: [], starting_points: [], questions: [], projects: [], page: null, plans: [], hadPlans: false, pageText: '', photo_url: '', photo_alt: '', featured: false, status: 'draft', sort_order: 0 }),
   loadContext: async () => {
     const [services, projects] = await Promise.all([supabase.from('web_services').select('code, name').order('code'), supabase.from('web_projects').select('slug, name, kind').order('name')]);
     return { services: services.data || [], projects: projects.data || [] };
@@ -1051,6 +1065,8 @@ const websiteIndustries = {
     services: (Array.isArray(row?.services) ? row.services : []).map(s => ({ ...s, support: s.support ? 'yes' : '' })), questions: Array.isArray(row?.questions) ? row.questions : [],
     starting_points: Array.isArray(row?.starting_points) ? row.starting_points : [], projects: Array.isArray(row?.projects) ? row.projects : [],
     pageText: row?.page ? JSON.stringify(row.page, null, 2) : '',
+    plans: (Array.isArray(row?.plans) ? row.plans : []).map(p => ({ ...p, from: p.from ? String(p.from) : '', ...Object.fromEntries(PLAN_LISTS.map(k => [k, (Array.isArray(p[k]) ? p[k] : []).join('\n')])) })),
+    hadPlans: Array.isArray(row?.plans) && row.plans.length > 0,
   }),
   validate: form => {
     const errors = commonChecks(form, 'name');
@@ -1058,6 +1074,10 @@ const websiteIndustries = {
     if (!form.headline.trim()) errors.headline = 'Add the bold line: what we build for them.';
     if (!form.summary.trim()) errors.summary = 'Add a short summary.';
     if (!cleanItems(INDUSTRY_SERVICES.fields, form.services).some(s => s.code)) errors.services = 'Add at least one service code.';
+    const plans = cleanItems(PLANS.fields, form.plans);
+    if (plans.some(p => !p.name)) errors.plans = 'Every plan needs a name.';
+    else if (plans.some(p => p.from && planPrice(p.from) === null)) errors.plans = 'A price is numbers only, such as 17000. Leave it empty for "Assessed after consultation".';
+    else if (plans.some(p => !lines(p.included).length)) errors.plans = 'Every plan needs at least one included solution.';
     return errors;
   },
   toPayload: form => ({
@@ -1066,6 +1086,14 @@ const websiteIndustries = {
     services: cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => s.code).map(s => ({ code: s.code.toUpperCase(), ...(s.name ? { name: s.name } : {}), use: s.use || '', ...(s.useful ? { useful: s.useful } : {}), ...(yes(s.support) ? { support: true } : {}), ...(s.tag ? { tag: s.tag } : {}) })),
     // Sent only when there is page copy to save or clear, so a database without the page column still saves.
     ...(form.pageText?.trim() ? { page: JSON.parse(form.pageText) } : form.page ? { page: null } : {}),
+    // Sent only when there are plans to save or clear, so a database without the plans column still saves.
+    ...(cleanItems(PLANS.fields, form.plans).length || form.hadPlans ? {
+      plans: cleanItems(PLANS.fields, form.plans).filter(p => p.name).map(p => ({
+        name: p.name, from: planPrice(p.from), best_for: p.best_for || '', promise: p.promise || '',
+        included: lines(p.included), not_included: lines(p.not_included), provides: lines(p.provides),
+        ...(p.upgrade ? { upgrade: p.upgrade } : {}),
+      })),
+    } : {}),
     starting_points: form.starting_points.map(t => t.trim()).filter(Boolean),
     questions: cleanItems(QUESTIONS.fields, form.questions).filter(q => q.q && q.a),
     projects: form.projects, photo_url: nil(form.photo_url), photo_alt: form.photo_url ? String(form.photo_alt || '').trim() : '',
@@ -1099,7 +1127,7 @@ const websiteIndustries = {
       </section>
       <section className="adm-card">
         <h2>Services</h2>
-        <p className="adm-note">This industry’s own solutions, by Service Catalogue v2.0 code. A code with a page in Website → Services links to it; any other code needs a name. Main solutions first, then the supporting ones. The first three are on the home page card. No price is shown.</p>
+        <p className="adm-note">This industry’s own solutions, by Service Catalogue v2.0 code. A code with a page in Website → Services links to it; any other code needs a name. Main solutions first, then the supporting ones. The first three are on the home page card. No price is shown here; prices are set per plan, under Plans.</p>
         {errors.services && <p className="adm-error" role="alert">{errors.services}</p>}
         {unknown.length > 0 && <p className="adm-error" role="alert">No public page and no name, so skipped on the site: {unknown.join(', ')}.</p>}
         <ItemsField config={INDUSTRY_SERVICES} value={form.services} onChange={value => set('services', value)} />
@@ -1108,6 +1136,12 @@ const websiteIndustries = {
         <h2>Requirements</h2>
         <p className="adm-note">Common needs, what usually happens today and how it can be addressed. Service codes separated by commas.</p>
         <ItemsField config={REQUIREMENTS} value={form.requirements} onChange={value => set('requirements', value)} />
+      </section>
+      <section className="adm-card">
+        <h2>Plans</h2>
+        <p className="adm-note">Three recommended starting plans, shown on the industry page with their price, and on each included solution's page. The price is the starting price for the baseline scope; the page adds the baseline, what is quoted separately and the price disclaimer. Plan 2 is marked "Most suitable for growing businesses". Leave empty to use the plans built into the website.</p>
+        {errors.plans && <p className="adm-error" role="alert">{errors.plans}</p>}
+        <ItemsField config={PLANS} value={form.plans} onChange={value => set('plans', value)} />
       </section>
       <section className="adm-card">
         <h2>Where a project could start</h2>
