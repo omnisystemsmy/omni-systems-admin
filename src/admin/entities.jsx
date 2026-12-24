@@ -1038,9 +1038,9 @@ const QUESTIONS = { itemsLabel: 'Questions', add: 'Add question', max: 8, fields
 // Three recommended plans (owner, 2026-12-24, decision D06-R). The tier is the position: 1 Foundation, 2 Growth, 3 Operations.
 const PLANS = { itemsLabel: 'Plans (1 Foundation, 2 Growth, 3 Operations)', add: 'Add plan', max: 3, fields: [
   ['name', 'Plan name', 'Retail Foundation'],
+  ['fit', 'For: who the plan suits (one short line under the name)', 'For one shop, or a seller just starting out.'],
   ['from', 'From price in RM (numbers only; empty = "Assessed after consultation")', '17000'],
-  ['best_for', 'Recommended for: the business situation', '', 3],
-  ['promise', 'What changes for the customer (one sentence)', '', 2],
+  ['promise', 'Description: one short sentence, what the plan joins into one system', 'Counter sales, products and stock in one system you can trust.', 2],
   ['included', 'Included: one per line. A catalogue code (COM-09) shows the solution name; a code may add a note, e.g. SPE-01 (assessed separately); anything else shows as text', 'COM-09\nENT-08\nBasic sales and stock reports', 8],
   ['not_included', 'Not included by default: one per line, three or four', '', 4],
   ['provides', 'Full scope (what we provide): one per line', '', 10],
@@ -1089,7 +1089,7 @@ const websiteIndustries = {
     // Sent only when there are plans to save or clear, so a database without the plans column still saves.
     ...(cleanItems(PLANS.fields, form.plans).length || form.hadPlans ? {
       plans: cleanItems(PLANS.fields, form.plans).filter(p => p.name).map(p => ({
-        name: p.name, from: planPrice(p.from), best_for: p.best_for || '', promise: p.promise || '',
+        name: p.name, from: planPrice(p.from), ...(p.fit ? { fit: p.fit } : {}), best_for: '', promise: p.promise || '',
         included: lines(p.included), not_included: lines(p.not_included), provides: lines(p.provides),
         ...(p.upgrade ? { upgrade: p.upgrade } : {}),
       })),
