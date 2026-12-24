@@ -332,6 +332,7 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
           options={(ctx.divisions || []).map(d => [d.slug, d.name])} hint="Add categories under Website → Service categories." />
         <Field label="Code" error={errors.code} hint={`Shown on the card, e.g. ${nextWebCode(ctx, form.division)}.`}><input value={form.code} onChange={event => set('code', event.target.value.toUpperCase().replace(/\s+/g, ''))} aria-invalid={!!errors.code} spellCheck={false} /></Field>
       </div>
+      <Field label="Catalogue name" hint="The service's name in the service catalogue, e.g. Customer Relationship Management (CRM). Shown on the page as “Also known as”. Empty = the catalogue name for this code."><input value={form.catalogue_name || ''} onChange={event => set('catalogue_name', event.target.value)} maxLength={120} /></Field>
     </section>
     <section className="adm-card">
       <h2>Price</h2>
@@ -361,11 +362,11 @@ function WebServiceForm({ form, set, setForm, errors, ctx, setTitle, setSlug, is
 const websiteServices = {
   key: 'website-services', seo: 'web-services', site: 'website', table: 'web_services', label: 'Services', singular: 'service', titleKey: 'name',
   groupHeader: 'Category', priceHeader: 'Price',
-  columns: ['code', 'slug', 'division', 'name', 'price_from', 'price_to', 'open_ended', 'basis', 'pitch', 'problems', 'results', 'scope', 'factors', 'cover_url', 'cover_alt', ...DELIVERY_COLUMNS, 'featured', 'status', 'sort_order'],
-  fromRow: row => ({ ...deliveryFromRow(row), pitch: row?.pitch || '', problems: Array.isArray(row?.problems) ? row.problems : [], results: Array.isArray(row?.results) ? row.results : [] }),
+  columns: ['code', 'slug', 'division', 'name', 'catalogue_name', 'price_from', 'price_to', 'open_ended', 'basis', 'pitch', 'problems', 'results', 'scope', 'factors', 'cover_url', 'cover_alt', ...DELIVERY_COLUMNS, 'featured', 'status', 'sort_order'],
+  fromRow: row => ({ ...deliveryFromRow(row), catalogue_name: row?.catalogue_name || '', pitch: row?.pitch || '', problems: Array.isArray(row?.problems) ? row.problems : [], results: Array.isArray(row?.results) ? row.results : [] }),
   blank: ctx => {
     const division = ctx?.divisions?.[0]?.slug || '';
-    return { code: nextWebCode(ctx, division), slug: '', division, name: '', price_from: '', price_to: '', open_ended: false, basis: '', pitch: '', problems: [], results: [], scope: '', factors: '', cover_url: '', cover_alt: '', ...DELIVERY_BLANK, featured: false, status: 'draft', sort_order: 0 };
+    return { code: nextWebCode(ctx, division), slug: '', division, name: '', catalogue_name: '', price_from: '', price_to: '', open_ended: false, basis: '', pitch: '', problems: [], results: [], scope: '', factors: '', cover_url: '', cover_alt: '', ...DELIVERY_BLANK, featured: false, status: 'draft', sort_order: 0 };
   },
   loadContext: async () => {
     const [divisions, codes] = await Promise.all([webDivisions(), supabase.from('web_services').select('code')]);
@@ -381,7 +382,7 @@ const websiteServices = {
     return errors;
   },
   toPayload: form => ({
-    ...commonPayload(form, 'name'), code: form.code.trim(), division: form.division,
+    ...commonPayload(form, 'name'), code: form.code.trim(), division: form.division, catalogue_name: String(form.catalogue_name || '').trim(),
     price_from: int(form.price_from) || 0, price_to: Math.max(int(form.price_to) || 0, int(form.price_from) || 0),
     open_ended: Boolean(form.open_ended), basis: form.basis.trim(),
     pitch: String(form.pitch || '').trim(), problems: cleanItems(SERVICE_PROBLEMS.fields, form.problems).filter(x => x.problem && x.fix), results: (form.results || []).map(x => String(x).trim()).filter(Boolean),
@@ -396,13 +397,13 @@ const websiteServices = {
   </div>,
   row: {
     thumb: row => (row.cover_url ? { img: row.cover_url } : { text: row.code, mono: true }),
-    sub: row => `${row.code} · /${row.slug}`,
+    sub: row => [row.code, row.catalogue_name, `/${row.slug}`].filter(Boolean).join(" · "),
     group: (row, ctx) => webDivisionName(ctx, row.division),
     // The short name the website's tabs use (Website, Web Apps…), for the list's tabs.
     tab: (row, ctx) => { const d = webDivision(ctx, row.division); return d?.tab || d?.name?.replace(/ Development$/, '') || row.division; },
     price: row => ({ kind: 'paid', label: `From ${rm(row.price_from)}` }),
   },
-  search: (row, ctx) => `${row.name} ${row.code} ${row.slug} ${webDivisionName(ctx, row.division)} ${row.scope}`,
+  search: (row, ctx) => `${row.name} ${row.catalogue_name || ''} ${row.code} ${row.slug} ${webDivisionName(ctx, row.division)} ${row.scope}`,
   publicPath: row => `/solutions/${row.division}/${row.slug}`,
 };
 
@@ -911,16 +912,22 @@ const WEB_SECTIONS = {
     data: [['note', 'Pricing note', 'Prices are indicative starting prices…', 'The word FAQ links to /faq.'], ...LINK('cta', 'Button', ['Get a quotation', '/contact#brief'])] },
   'industries-hero': { page: 'industries', label: 'Industries: hero', path: '/industries', hint: 'The top of /industries.', body: 'Intro paragraph',
     image: { label: 'Hero picture', hint: 'Landscape, 5:4, 1500 × 1200. Shown whole, with no frame and no cropping, so an illustration with a transparent background (PNG or WebP) sits straight on the page. Until one is added the site shows a marked placeholder.' },
-    data: [...LINK('cta', 'Main button', ['Discuss your project', '/contact#brief']), ...LINK('cta2', 'Second button', ['Browse all services', '/services'])] },
+    data: [...LINK('cta', 'Main button', ['Find your industry', '#directory']), ...LINK('cta2', 'Second button', ['Tell us your problem', '/contact#brief']), ['trust', 'Small line under the buttons', 'Advice first. Your current tools checked first. Scope in writing.']] },
+  'industries-trust': { page: 'industries', label: 'Industries: trust strip', path: '/industries', hint: 'Four short lines with a tick, under the hero. The title is only a label for screen readers.',
+    items: { itemsLabel: 'Lines', add: 'Add line', max: 4, fields: [['title', 'Line', 'Built around how you work']] } },
   'industries-directory': { page: 'industries', label: 'Industries: directory', path: '/industries', hint: 'The heading above the list of industries.', body: 'Intro' },
+  'industries-problems': { page: 'industries', label: 'Industries: start with the problem', path: '/industries', hint: 'For visitors between industries: a problem, what they may need, and the industries that fit. A point with a link shows the link instead of industries.', body: 'Intro',
+    items: { itemsLabel: 'Problems', add: 'Add problem', max: 6, fields: [['value', 'Icon (chat, box, cash, users, chart, calendar, globe, file, receipt, folder, clipboard, wallet, bell, award, phone, truck, clock, link, shield, backup, help)', 'box'], ['title', 'The problem', 'Orders, stock or sales do not match'], ['meta', 'Industries that fit: slugs, comma-separated, or all', 'retail, food-beverage, logistics'], ['href', 'Link instead of industries (optional)', '/contact#brief'], ['note', 'Link text', 'Discuss your problem'], ['text', 'What they may need', '', true]] } },
   'shared-combine': { page: 'shared', label: 'Combine solutions or bring your idea', path: '/solutions', hint: 'Shown on /solutions and /industries: solutions can be combined into one system, the client picks only what they need, or brings their own idea.', body: 'Intro',
     items: { itemsLabel: 'Points', add: 'Add point', max: 3, fields: [['title', 'Title', 'Combine solutions'], ['text', 'Text', '', true]] },
     data: [...LINK('cta', 'Main button', ['Tell us what you need', '/contact#brief']), ['whatsapp_label', 'WhatsApp link text', 'Tell us on WhatsApp']] },
-  'industries-approach': { page: 'industries', label: 'Industries: approach', path: '/industries', hint: 'How we support any industry: the heading and the principles.', body: 'Intro',
-    items: { itemsLabel: 'Principles', add: 'Add principle', max: 3, fields: [['title', 'Title', 'Your workflow comes first'], ['text', 'Text', '', true]] },
-    data: [['aside_text', 'Line under the intro', 'Not listed? …'], ...LINK('aside_link', 'Its link', ['Tell us about your business', '/contact#brief'])] },
+  'industries-approach': { page: 'industries', label: 'Industries: how we recommend', path: '/industries', hint: 'Three numbered steps: how a recommendation is made.', body: 'Intro',
+    items: { itemsLabel: 'Steps', add: 'Add step', max: 3, fields: [['title', 'Title', 'Find the bottleneck'], ['text', 'Text', '', true]] },
+    data: [['aside_text', 'Line under the intro (optional)', ''], ...LINK('aside_link', 'Button', ['Start with a free consultation', '/contact#brief'])] },
+  'industries-why': { page: 'industries', label: 'Industries: why Omni Systems', path: '/industries', hint: 'Four reasons in a row.', body: 'Intro (optional)',
+    items: { itemsLabel: 'Reasons', add: 'Add reason', max: 4, fields: [['title', 'Title', 'Your workflow comes first'], ['text', 'Text', '', true]] } },
   'industries-work': { page: 'industries', label: 'Industries: client work', path: '/industries', hint: 'The heading above client projects (shown only when an industry lists one).', body: 'Intro', data: [['link_label', 'Button text', 'Full portfolio']] },
-  'industries-cta': { page: 'industries', label: 'Industries: closing call to action', path: '/industries', hint: 'The dark section at the end of /industries.', body: 'Text', data: [...LINK('cta', 'Main button', ['Discuss your project', '/contact#brief']), ['whatsapp_label', 'WhatsApp button text', 'Ask on WhatsApp']] },
+  'industries-cta': { page: 'industries', label: 'Industries: closing call to action', path: '/industries', hint: 'The dark section at the end of /industries, also the route for an industry that is not listed.', body: 'Text', data: [...LINK('cta', 'Main button', ['Start a free consultation', '/contact#brief']), ['whatsapp_label', 'WhatsApp button text', 'Tell us on WhatsApp'], ['note', 'Small line under the buttons', 'No obligation to start. Written scope and quotation before work begins.']] },
 };
 const SECTION_PAGE = { home: 'Home', products: 'Products', services: 'Services', industries: 'Industries', portfolio: 'Portfolio', technology: 'Technology', faq: 'FAQ', blog: 'Blog', shared: 'Every page' };
 const sectionOf = slug => WEB_SECTIONS[slug] || { label: slug, page: 'shared', path: '/', hint: '' };
@@ -1024,8 +1031,8 @@ const websiteSections = {
 // /industries/<slug>, the home page cards and the industry filter on /services. Service codes are the catalogue's;
 // a code that is not in Website → Services is skipped on the site. Client work is named by portfolio slug.
 const SECTORS = [['healthcare', 'Clinic or healthcare'], ['dental', 'Dental practice'], ['food', 'Restaurant, cafe or food business'], ['retail', 'Retail, wholesale or distribution'], ['logistics', 'Logistics or field services'], ['wellness', 'Salon, spa or wellness'], ['education', 'School, tuition centre or training'], ['professional', 'Professional or corporate firm'], ['local-business', 'Small or local business'], ['other', 'Something else']];
-const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 8, fields: [['need', 'The problem, in the customer’s words', 'Bookings arrive by message and clash'], ['icon', 'Icon (chat, box, cash, users, chart, calendar, globe, file, receipt, folder, clipboard, wallet, bell, award, phone, truck, clock, help)', 'chat'], ['codes', 'Service codes', 'COM-10, ENT-02'], ['today', 'What happens to them', '', true], ['solution', 'How we solve it', '', true]] };
-const INDUSTRY_SERVICES = { itemsLabel: 'Solutions', add: 'Add solution', max: 16, fields: [['code', 'Catalogue code', 'COM-06'], ['name', 'Name on the page (needed when the code has no public page)', 'Order Management'], ['support', 'Supporting? (type yes, else leave empty)', ''], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true], ['useful', 'Useful for', 'Orders from several channels, packing slips and returns.', true]] };
+const REQUIREMENTS = { itemsLabel: 'Common problems', add: 'Add problem', max: 12, fields: [['need', 'The problem, in the customer’s words', 'Bookings arrive by message and clash'], ['icon', 'Icon (chat, box, cash, users, chart, calendar, globe, file, receipt, folder, clipboard, wallet, bell, award, phone, truck, clock, link, shield, backup, help)', 'chat'], ['codes', 'Service codes', 'COM-10, ENT-02'], ['today', 'What happens to them', '', true], ['solution', 'How we solve it', '', true]] };
+const INDUSTRY_SERVICES = { itemsLabel: 'Solutions', add: 'Add solution', max: 16, fields: [['code', 'Catalogue code', 'COM-06'], ['name', 'Name on the page (needed when the code has no public page)', 'Order Management'], ['support', 'Supporting? (type yes, else leave empty)', ''], ['tag', 'Small line under the name (optional)', 'Assessed separately'], ['use', 'Which problem it solves here', 'When bookings clash: customers book free times, with reminders.', true], ['useful', 'Useful for', 'Orders from several channels, packing slips and returns.', true]] };
 const yes = value => value === true || /^(y|yes|true|1)$/i.test(String(value || '').trim());
 const QUESTIONS = { itemsLabel: 'Questions', add: 'Add question', max: 8, fields: [['q', 'Question', 'Can it work with our clinic system?'], ['a', 'Answer', '', true]] };
 const splitCodes = text => String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.trim()).filter(Boolean);
@@ -1056,7 +1063,7 @@ const websiteIndustries = {
   toPayload: form => ({
     ...commonPayload(form, 'name'), headline: form.headline.trim(), audience: form.audience.trim(), summary: form.summary.trim(), sector: form.sector || 'other', caution: form.caution.trim(),
     requirements: cleanItems(REQUIREMENTS.fields, form.requirements).filter(r => r.need).map(r => ({ need: r.need, ...(r.icon ? { icon: String(r.icon).trim().toLowerCase() } : {}), today: r.today || '', solution: r.solution || '', codes: splitCodes(r.codes) })),
-    services: cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => s.code).map(s => ({ code: s.code.toUpperCase(), ...(s.name ? { name: s.name } : {}), use: s.use || '', ...(s.useful ? { useful: s.useful } : {}), ...(yes(s.support) ? { support: true } : {}) })),
+    services: cleanItems(INDUSTRY_SERVICES.fields, form.services).filter(s => s.code).map(s => ({ code: s.code.toUpperCase(), ...(s.name ? { name: s.name } : {}), use: s.use || '', ...(s.useful ? { useful: s.useful } : {}), ...(yes(s.support) ? { support: true } : {}), ...(s.tag ? { tag: s.tag } : {}) })),
     // Sent only when there is page copy to save or clear, so a database without the page column still saves.
     ...(form.pageText?.trim() ? { page: JSON.parse(form.pageText) } : form.page ? { page: null } : {}),
     starting_points: form.starting_points.map(t => t.trim()).filter(Boolean),
